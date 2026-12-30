@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module BPM::DMN
+  describe Decision do
+    describe :evaluate do
+      it "should evaluate literal expressions" do
+        definitions = dmn.compile(fixture_source("test_literal_decision.dmn"))
+        decision = definitions.decisions.first
+        variables = {
+          age: 16,
+        }
+        result = decision.evaluate(variables)
+        _(result).must_equal({ "age_classification" => "minor" })
+      end
+    end
+
+    it "should evaluate decision tables" do
+      definitions = dmn.compile(fixture_source("test.dmn"))
+      decision = definitions.decisions.last
+      variables = {
+        input: {
+          category: "E",
+          reference_date: Date.new(2018, 01, 04),
+        },
+      }
+      result = decision.evaluate(variables)
+      _(result[:period_begin]).must_be_kind_of(Date)
+      _(result[:period_begin]).must_equal(Date.new(2018, 01, 04))
+      _(result[:period_duration]).must_be_kind_of(BPM::FEEL::Duration)
+      _(result[:period_duration]).must_equal(BPM::FEEL::Duration.months(3))
+      _(result[:period_duration].to_active_support).must_equal(3.months)
+    end
+  end
+end

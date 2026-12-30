@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" targetNamespace="urn:bpmn:test">
+  <bpmn:escalation id="Esc" name="Stop" escalationCode="1"/>
+  <bpmn:process id="ReviewItems" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>enter</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:sequenceFlow id="enter" sourceRef="Start" targetRef="Sub"/>
+    <bpmn:subProcess id="Sub">
+      <bpmn:incoming>enter</bpmn:incoming><bpmn:outgoing>normal</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics isSequential="true">
+        <bpmn:extensionElements>
+          <zeebe:loopCharacteristics inputCollection="=items" inputElement="item"
+                                     outputCollection="results" outputElement="=item"/>
+        </bpmn:extensionElements>
+      </bpmn:multiInstanceLoopCharacteristics>
+      <bpmn:startEvent id="Begin"><bpmn:outgoing>review</bpmn:outgoing></bpmn:startEvent>
+      <bpmn:sequenceFlow id="review" sourceRef="Begin" targetRef="Review"/>
+      <bpmn:userTask id="Review">
+        <bpmn:incoming>review</bpmn:incoming><bpmn:outgoing>reviewed</bpmn:outgoing>
+      </bpmn:userTask>
+      <bpmn:sequenceFlow id="reviewed" sourceRef="Review" targetRef="Throw"/>
+      <bpmn:intermediateThrowEvent id="Throw">
+        <bpmn:incoming>reviewed</bpmn:incoming><bpmn:outgoing>continue</bpmn:outgoing>
+        <bpmn:escalationEventDefinition escalationRef="Esc"/>
+      </bpmn:intermediateThrowEvent>
+      <bpmn:sequenceFlow id="continue" sourceRef="Throw" targetRef="ItemEnd"/>
+      <bpmn:endEvent id="ItemEnd"><bpmn:incoming>continue</bpmn:incoming></bpmn:endEvent>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="OnEscalation" attachedToRef="Sub">
+      <bpmn:outgoing>stop</bpmn:outgoing>
+      <bpmn:escalationEventDefinition escalationRef="Esc"/>
+    </bpmn:boundaryEvent>
+    <bpmn:sequenceFlow id="stop" sourceRef="OnEscalation" targetRef="Caught"/>
+    <bpmn:endEvent id="Caught"><bpmn:incoming>stop</bpmn:incoming></bpmn:endEvent>
+    <bpmn:sequenceFlow id="normal" sourceRef="Sub" targetRef="Normal"/>
+    <bpmn:endEvent id="Normal"><bpmn:incoming>normal</bpmn:incoming></bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

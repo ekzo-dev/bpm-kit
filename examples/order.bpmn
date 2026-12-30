@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:ekzo="urn:example:ekzo" targetNamespace="urn:example:order">
+  <process id="order" isExecutable="true">
+    <startEvent id="start"/>
+    <sequenceFlow id="place" sourceRef="start" targetRef="send"/>
+    <serviceTask id="send" ekzo:id="external">
+      <extensionElements>
+        <ekzo:taskDefinition type="receipt"/>
+      </extensionElements>
+    </serviceTask>
+    <sequenceFlow id="finish" sourceRef="send" targetRef="end"/>
+    <endEvent id="end"/>
+  </process>
+</definitions>

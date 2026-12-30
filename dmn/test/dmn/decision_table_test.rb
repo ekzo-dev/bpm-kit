@@ -1,0 +1,111 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module BPM::DMN
+  describe DecisionTable do
+    describe :evaluate do
+      it "should evaluate decision with unique hit policy" do
+        definitions = dmn.compile(fixture_source("test_unique.dmn"))
+        decision_table = definitions.decisions.first.decision_table
+        variables = {
+          input: {
+            category: "B",
+          },
+        }
+        result = decision_table.evaluate(variables)
+        _(result).must_equal({ "message" => "Message 2" })
+      end
+    end
+
+    it "should evaluate rule order hit policy" do
+      definitions = dmn.compile(fixture_source("test_rule_order.dmn"))
+      decision_table = definitions.decisions.first.decision_table
+      variables = {
+        input: {
+          category: "A",
+        },
+      }
+      result = decision_table.evaluate(variables)
+      _(result).must_equal([
+        { "message" => "Message 1" },
+        { "message" => "Message 3" },
+        { "message" => "Message 4" },
+        { "message" => "Message 5" },
+      ])
+    end
+
+    it "should raise when an input is missing an input expression" do
+      error = assert_raises(SyntaxError) do
+        dmn.compile(fixture_source("test_empty_input_expression.dmn"))
+      end
+      _(error.message).must_match(/Input 'Category' of decision "empty_input_decision" is missing an input expression but it is required/)
+      _(error).must_be_kind_of BPM::FEEL::SyntaxError
+      _(error).must_be_kind_of BPM::FEEL::Error
+    end
+
+    it "should evaluate a decision table with no inputs" do
+      definitions = dmn.compile(fixture_source("test_no_inputs.dmn"))
+      decision_table = definitions.decisions.first.decision_table
+      result = decision_table.evaluate({})
+      _(result).must_equal({ "result" => "Always" })
+    end
+
+    it "should evaluate a decision with no matching rules" do
+      definitions = dmn.compile(fixture_source("test_no_matching_rules.dmn"))
+      decision_table = definitions.decisions.first.decision_table
+      variables = {
+        input: {
+          input_1: 1,
+          input_2: 2,
+        },
+      }
+      result = decision_table.evaluate(variables)
+      _(result).must_be_nil
+    end
+
+    describe "? input placeholder" do
+      it "should match contains(?, ...) in input entries" do
+        definitions = dmn.compile(fixture_source("test_input_placeholder.dmn"))
+        decision_table = definitions.decisions.first.decision_table
+        result = decision_table.evaluate(description: "This is urgent", priority: 1)
+        _(result).must_equal({ "action" => "Escalate" })
+      end
+
+      it "should match ? > n in input entries" do
+        definitions = dmn.compile(fixture_source("test_input_placeholder.dmn"))
+        decision_table = definitions.decisions.first.decision_table
+        result = decision_table.evaluate(description: "Normal request", priority: 8)
+        _(result).must_equal({ "action" => "Review" })
+      end
+
+      it "should match starts with(?, ...) in input entries" do
+        definitions = dmn.compile(fixture_source("test_input_placeholder.dmn"))
+        decision_table = definitions.decisions.first.decision_table
+        result = decision_table.evaluate(description: "Bug in login flow", priority: 2)
+        _(result).must_equal({ "action" => "Triage" })
+      end
+
+      it "should match ? in both input entries of the same rule" do
+        definitions = dmn.compile(fixture_source("test_input_placeholder.dmn"))
+        decision_table = definitions.decisions.first.decision_table
+        result = decision_table.evaluate(description: "A critical issue", priority: 4)
+        _(result).must_equal({ "action" => "Prioritize" })
+      end
+
+      it "should not match when only one ? input entry matches" do
+        definitions = dmn.compile(fixture_source("test_input_placeholder.dmn"))
+        decision_table = definitions.decisions.first.decision_table
+        result = decision_table.evaluate(description: "A critical issue", priority: 2)
+        _(result).must_equal({ "action" => "Queue" })
+      end
+
+      it "should fall through to default when no placeholder matches" do
+        definitions = dmn.compile(fixture_source("test_input_placeholder.dmn"))
+        decision_table = definitions.decisions.first.decision_table
+        result = decision_table.evaluate(description: "Normal request", priority: 3)
+        _(result).must_equal({ "action" => "Queue" })
+      end
+    end
+  end
+end

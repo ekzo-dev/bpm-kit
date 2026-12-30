@@ -1,0 +1,69 @@
+# frozen_string_literal: true
+
+require "bundler"
+require "tmpdir"
+
+# Install the actual package files offline. Each check starts in a fresh Ruby
+# process with no Bundler checkout paths or project load paths.
+checks = {
+  "bpm-feel" => <<~'RUBY',
+    require "bpm/feel"
+    abort if defined?(ActiveSupport) || defined?(BPM::BPMN) || defined?(BPM::DMN) || defined?(Nokogiri)
+    abort unless BPM::FEEL.evaluate("amount * 2", variables: { amount: 21 }) == 42
+  RUBY
+  "bpm-dmn" => <<~'RUBY',
+    require "bpm/dmn"
+    abort if defined?(BPM::BPMN) || defined?(XmlHasher)
+    engine = BPM::DMN::Engine.new { |config| config.use BPM::DMN::CamundaModeler }
+    model = engine.compile(File.read("dmn/test/fixtures/files/dinner.dmn"))
+    result = model.evaluate("dish_decision", variables: { season: "Spring", guests: 7 })
+    abort unless result.fetch("dish") == "Steak"
+  RUBY
+  "bpm-bpmn" => <<~'RUBY',
+    require "bpm/bpmn"
+    require_relative "examples/lookup"
+    engine = BPM::BPMN::Engine.build { |config| config.language(Lookup::URI, Lookup) }
+    model = engine.compile(File.read("examples/review.bpmn"))
+    run = engine.start(model, variables: { order: { approved: false } })
+    copy = engine.restore(model, execution_state: run.serialize)
+    copy.waiting_tasks.first.signal
+    abort unless copy.completed?
+    abort if defined?(BPM::FEEL) || defined?(BPM::DMN) || defined?(BPM::BPMN::Zeebe)
+  RUBY
+  "bpm-bpmn-zeebe" => <<~'RUBY'
+    require "bpm/bpmn/zeebe"
+    abort if defined?(BPM::DMN) || defined?(BPM::FEEL)
+    isolated = BPM::BPMN::Engine.build { |config| config.use BPM::BPMN::Zeebe }
+    abort unless isolated.registry.languages.empty? && isolated.registry.decisions.nil?
+    require "bpm/dmn"
+    decisions = BPM::DMN::Engine.new { |config| config.use BPM::DMN::CamundaModeler }
+    engine = BPM::BPMN::Engine.build do |config|
+      config.use BPM::BPMN::Zeebe
+      config.language BPM::FEEL, default: true
+      config.decisions = decisions
+    end
+    sources = %w[business_rule_task_test.bpmn dish.dmn].map { |file| File.read("test/fixtures/files/#{file}") }
+    run = engine.context(sources).start(variables: { season: "Spring", guests: 7 })
+    run.run_automated_tasks
+    abort unless run.completed? && run.variables.dig("result", "dish") == "Steak"
+  RUBY
+}
+
+paths = Dir["*/*.gemspec"].map { |path| File.join("pkg", Gem::Specification.load(path).file_name) }
+Bundler.with_unbundled_env do
+  Dir.mktmpdir("bpm-gems") do |dir|
+    system(RbConfig.ruby, "-S", "gem", "install", "--local", "--ignore-dependencies",
+      "--no-document", "--install-dir", dir, *paths, exception: true)
+    env = { "GEM_PATH" => ([dir] + Gem.path).join(File::PATH_SEPARATOR), "GEM_HOME" => dir }
+    checks.each do |name, source|
+      verify = <<~RUBY
+        abort "Global alias" if defined?(::BPMN) || defined?(::DMN) || defined?(::FEEL)
+        spec = Gem.loaded_specs.fetch(#{name.inspect})
+        abort "Unexpected gem at " + spec.full_gem_path unless File.identical?(spec.base_dir, ENV.fetch("GEM_HOME"))
+        abort "Legacy implementation loaded" if %w[feel dmn bpmn xmlhasher].any? { |key| Gem.loaded_specs.key?(key) }
+      RUBY
+      system(env, RbConfig.ruby, "-e", source + verify, exception: true)
+      puts "#{name} package passed"
+    end
+  end
+end

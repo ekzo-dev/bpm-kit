@@ -1,0 +1,40 @@
+# bpm-bpmn
+
+Ruby 3.3+ BPMN compiler and in-memory process execution. The core requires Nokogiri,
+Active Support and Fugit. It loads no Rails application, expression interpreter or vendor profile.
+
+```ruby
+require "bpm/bpmn"
+
+engine = BPM::BPMN::Engine.new
+model = engine.compile(File.read("order.bpmn"))
+run = engine.start(model, process_id: "order", variables: { order: 42 })
+snapshot = run.serialize
+resumed = engine.restore(model, execution_state: snapshot)
+resumed.waiting_tasks.first.signal("received" => true)
+```
+
+This example expects a standard process with a waiting task. Cache the compiled definitions
+per engine and source version. Keep the original XML for storage and editing. Every start and
+restore creates a fresh context. Use the same engine for compilation and execution.
+
+The [repository README](../README.md) includes a language example and the optional decision provider contract.
+The supported subset covers process and embedded subprocess scopes, activities, sequence
+flows, gateways and common events. The default engine has no extension handlers. Add them
+through the builder passed to `BPM::BPMN::Engine.build`. Unsupported instructions fail during
+compilation, including in runtime mode. See the repository README for supported features,
+limitations, diagnostics and the extension API.
+
+## Sources
+
+The runtime and tests derive from the [workflow-kit BPMN gem](https://github.com/ekzobrain/workflow-kit/tree/e8d104fbf88f14981cfc2468a152e31d5b0783ce/bpmn).
+See MIT-LICENSE for the original copyright and permission notice.
+
+The five bundled XML schemas are unmodified normative files from the Object Management
+Group's [BPMN 2.0.2 specification](https://www.omg.org/spec/BPMN/2.0.2/).
+They are distributed separately from the Ruby source license and retain their original
+provenance. The entry point is [BPMN20.xsd](https://www.omg.org/spec/BPMN/20100501/BPMN20.xsd).
+It resolves [Semantic.xsd](https://www.omg.org/spec/BPMN/20100501/Semantic.xsd),
+[BPMNDI.xsd](https://www.omg.org/spec/BPMN/20100501/BPMNDI.xsd),
+[DC.xsd](https://www.omg.org/spec/BPMN/20100501/DC.xsd) and
+[DI.xsd](https://www.omg.org/spec/BPMN/20100501/DI.xsd) locally.

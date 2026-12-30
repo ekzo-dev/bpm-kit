@@ -1,0 +1,9 @@
+# frozen_string_literal: true
+
+# Only for the workflow-kit baseline in compare.rb. The new packages and
+# the normal test suite never load this bundle.
+source "https://rubygems.org"
+
+gem "bpmn", path: "../../workflow-kit/bpmn"
+gem "feel", path: "../../workflow-kit/feel"
+gem "dmn", "0.5.0"

@@ -1,0 +1,48 @@
+# frozen_string_literal: true
+
+GEM_ROOT = File.join(File.dirname(__FILE__), "..")
+
+require "minitest/autorun"
+require "minitest/spec"
+require "pathname"
+require "bpm/feel"
+
+raise "FEEL loaded a workflow dependency" if defined?(BPM::BPMN) || defined?(BPM::DMN)
+raise "ActiveSupport must not be loaded by the FEEL tests" if defined?(ActiveSupport) && !ENV["FEEL_INTEROP"]
+
+class Minitest::Spec
+  before :each do
+    BPM::FEEL.config.functions = {}
+    BPM::FEEL.config.strict = false
+    BPM::FEEL.config.time_zone = nil
+    BPM::FEEL.config.camunda_extensions = true
+  end
+
+  # Pins the current time (Time.now) during the block.
+  def travel_to(time)
+    original = Time.method(:now)
+    Time.define_singleton_method(:now) { time }
+    yield
+  ensure
+    Time.define_singleton_method(:now, original)
+  end
+
+  after :each do
+  end
+
+  def file_fixture(filename)
+    Pathname.new(File.join(GEM_ROOT, "/test/fixtures/files", filename))
+  end
+
+  def fixture_source(filename)
+    file_fixture(filename).read
+  end
+
+  def eval(expression, context: {})
+    BPM::FEEL::Parser.new.evaluate(expression, context: context)
+  end
+
+  def unary(context, expression)
+    BPM::FEEL::Parser.new.unary_test(expression, context: context)
+  end
+end

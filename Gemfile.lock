@@ -1,0 +1,100 @@
+PATH
+  remote: bpmn-zeebe
+  specs:
+    bpm-bpmn-zeebe (0.1.0)
+      bpm-bpmn (= 0.1.0)
+
+PATH
+  remote: bpmn
+  specs:
+    bpm-bpmn (0.1.0)
+      activesupport (>= 7.2)
+      fugit (~> 1.11)
+      nokogiri (~> 1.18)
+
+PATH
+  remote: dmn
+  specs:
+    bpm-dmn (0.5.0)
+      activesupport (>= 7.2)
+      bpm-feel (~> 0.5.0)
+      nokogiri (~> 1.18)
+
+PATH
+  remote: feel
+  specs:
+    bpm-feel (0.5.0)
+      bigdecimal
+      treetop (~> 1.6, >= 1.6.14)
+      tzinfo (~> 2.0)
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    activesupport (8.1.4.1)
+      base64
+      bigdecimal
+      concurrent-ruby (~> 1.0, >= 1.3.1)
+      connection_pool (>= 2.2.5)
+      drb
+      i18n (>= 1.6, < 2)
+      json
+      logger (>= 1.4.2)
+      minitest (>= 5.1)
+      securerandom (>= 0.3)
+      tzinfo (~> 2.0, >= 2.0.5)
+      uri (>= 0.13.1)
+    base64 (0.3.0)
+    bigdecimal (4.1.4)
+    concurrent-ruby (1.3.8)
+    connection_pool (3.0.3)
+    drb (2.3.0)
+    et-orbi (1.4.2)
+      tzinfo
+    fugit (1.14.0)
+      et-orbi (~> 1.4)
+      raabro (~> 1.4)
+    i18n (1.15.2)
+      concurrent-ruby (~> 1.0)
+    json (3.3.1)
+    logger (1.7.0)
+    minitest (5.25.4)
+    nokogiri (1.19.7-aarch64-linux-gnu)
+      racc (~> 1.4)
+    nokogiri (1.19.7-arm-linux-gnu)
+      racc (~> 1.4)
+    nokogiri (1.19.7-arm64-darwin)
+      racc (~> 1.4)
+    nokogiri (1.19.7-x86_64-darwin)
+      racc (~> 1.4)
+    nokogiri (1.19.7-x86_64-linux-gnu)
+      racc (~> 1.4)
+    polyglot (0.3.5)
+    raabro (1.5.0)
+    racc (1.8.1)
+    rake (13.4.2)
+    securerandom (0.4.1)
+    treetop (1.6.18)
+      polyglot (~> 0.3)
+    tzinfo (2.0.6)
+      concurrent-ruby (~> 1.0)
+    uri (1.1.4)
+
+PLATFORMS
+  aarch64-linux
+  arm-linux
+  arm64-darwin
+  x86-linux
+  x86_64-darwin
+  x86_64-linux
+
+DEPENDENCIES
+  bpm-bpmn!
+  bpm-bpmn-zeebe!
+  bpm-dmn!
+  bpm-feel!
+  minitest (~> 5.25)
+  rake
+
+BUNDLED WITH
+   2.6.9
