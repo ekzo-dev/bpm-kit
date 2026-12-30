@@ -2,12 +2,59 @@
 
 module BPM::BPMN
   class Step < Element
+    attr_accessor :for_compensation, :compensation_handler
     attr_accessor :incoming, :outgoing, :default, :default_ref, :multi_instance
     attr_reader :attachments
+
+    # Optional metadata is rare in the executable profile. Share empty
+    # collections on ordinary steps instead of allocating them per node.
+    EMPTY = [].freeze
+    EMPTY_SETS = { "inputSet" => EMPTY, "outputSet" => EMPTY }.freeze
+    def resource_roles = @resource_roles || EMPTY
+    def data_items = @data_items || EMPTY
+    def input_associations = @input_associations || EMPTY
+    def output_associations = @output_associations || EMPTY
+    def message_flows = @message_flows || EMPTY
+    def io_sets = @io_sets || EMPTY_SETS
+
+    def add_role(role) = (@resource_roles ||= []) << role
+    def add_data_item(item) = (@data_items ||= []) << item
+    def add_input(association) = (@input_associations ||= []) << association
+    def add_output(association) = (@output_associations ||= []) << association
+    def add_message_flow(flow) = (@message_flows ||= []) << flow
+    def add_io_set(type, refs)
+      @io_sets ||= { "inputSet" => [], "outputSet" => [] }
+      @io_sets.fetch(type) << refs
+    end
 
     def initialize(**attributes)
       super
       @incoming, @outgoing, @attachments = [], [], []
+    end
+
+    def resolve_resources(definitions)
+      resource_roles.each do |role|
+        next unless role.resource_ref
+        role.resource = definitions.lookup(role.resource_ref, Resource)
+        role.invalid!("Unknown resource #{role.resource_ref.inspect}") unless role.resource
+      end
+    end
+
+    def resolve_item(ref, kind = nil)
+      item = data_items.find { |entry| entry.id == ref && (!kind || entry.kind == kind) }
+      item || invalid!("Unknown #{kind || 'data item'} #{ref.inspect}")
+    end
+
+    def resolve_associations(scope)
+      input_associations.each do |mapping|
+        mapping.sources.map! { |ref| scope.resolve_item(ref) }
+        mapping.target = resolve_item(mapping.target, "dataInput")
+      end
+      output_associations.each do |mapping|
+        mapping.sources.map! { |ref| resolve_item(ref, "dataOutput") }
+        mapping.target = scope.resolve_item(mapping.target)
+      end
+      multi_instance&.resolve_collection(scope)
     end
 
     def multi_instance? = !multi_instance.nil?
@@ -31,22 +78,44 @@ module BPM::BPMN
     def output_mappings = extensions[:mapping]&.outputs || []
     def input_mappings_expression = extensions[:mapping]&.input_expression
     def output_mappings_expression = extensions[:mapping]&.output_expression
-    def propagate_unmapped_variables? = output_mappings_expression.nil?
+    def propagate_unmapped_variables? = output_mappings_expression.nil? && output_associations.empty?
     def input_collection_expression = multi_instance&.input_expression
     def output_element_expression = multi_instance&.output_expression
   end
 
-  class Activity < Step; end
+  class Activity < Step
+    attr_accessor :operation_ref, :operation
+  end
 
   class MultiInstance < Element
-    attr_accessor :sequential, :cardinality, :owner
+    attr_accessor :sequential, :cardinality, :owner, :completion_condition
+
+    attr_accessor :input_ref, :output_ref, :input_item, :output_item
+
+    def resolve_collection(scope)
+      return unless input_ref
+      @input = Variable.new
+      @input.variable_name = scope.resolve_item(input_ref).variable_name
+      if output_ref
+        invalid!("Missing outputDataItem") unless output_item
+        @output_name = scope.resolve_item(output_ref).variable_name
+        @output = Variable.new
+        @output.variable_name = output_item.variable_name
+      end
+    end
 
     def sequential? = sequential
     def input_collection = extensions[:loop]&.input_collection
-    def input_element = extensions[:loop]&.input_element
-    def output_collection = extensions[:loop]&.output_collection
+    def input_element = input_item&.variable_name || extensions[:loop]&.input_element
+    def output_collection = @output_name || extensions[:loop]&.output_collection
     def output_element = extensions[:loop]&.output_element
-    def input_expression = extensions[:loop]&.input_expression
-    def output_expression = extensions[:loop]&.output_expression
+    def input_expression = @input || extensions[:loop]&.input_expression
+    def output_expression = @output || extensions[:loop]&.output_expression
+  end
+
+  class StandardLoop < MultiInstance
+    attr_accessor :test_before, :maximum, :condition
+
+    def sequential? = true
   end
 end

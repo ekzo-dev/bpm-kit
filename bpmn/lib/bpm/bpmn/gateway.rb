@@ -3,16 +3,14 @@
 module BPM::BPMN
   class Gateway < Step
 
+    def synchronizing? = false
+
     def execute(execution)
-      if converging?
-        if is_enabled?(execution)
-          return leave(execution)
-        else
-          execution.wait
-        end
-      else
-        return leave(execution)
+      if execution.wait_reason != "no_matching_sequence_flow" && synchronizing? && !is_enabled?(execution)
+        execution.parent.track_inclusive_join if is_a?(InclusiveGateway)
+        return execution.wait(reason: "join")
       end
+      leave(execution)
     end
 
     #
@@ -73,23 +71,75 @@ module BPM::BPMN
   end
 
   class ParallelGateway < Gateway
-    # RULE: All flows are taken
+    def synchronizing? = converging?
+    def is_enabled?(execution) = execution.tokens_in.size == incoming.size
+    def outgoing_flows(_execution) = outgoing
   end
 
   class InclusiveGateway < Gateway
-    # RULE: All valid flows are taken
-    # NOTE: Camunda 8 only support diverging but not converging inclusive gateways
+    def synchronizing? = converging?
+
+    def leave(execution)
+      return execution.end_path if outgoing.empty?
+
+      flows = outgoing_flows(execution)
+      return execution.wait(reason: "no_matching_sequence_flow") if flows.empty?
+
+      execution.end
+      execution.take_all(flows)
+    end
+  end
+
+  class ComplexGateway < InclusiveGateway
+    attr_accessor :activation_condition
+
+    def synchronizing? = true
+
+    def is_enabled?(execution)
+      return super if execution.resetting
+      return true unless activation_condition
+      counts = incoming.to_h { |edge| [edge.id, execution.tokens_in.count(edge.id)] }
+      execution.local_variables.merge!(counts)
+      execution.local_variables["activationCount"] = counts.values.sum
+      execution.evaluate_condition(activation_condition)
+    end
+
+    def leave(execution)
+      execution.local_variables["waitingForStart"] = !execution.resetting
+      flows = outgoing_flows(execution)
+      if execution.resetting
+        return execution.end_path if flows.empty?
+        execution.end
+      else
+        return execution.wait(reason: "no_matching_sequence_flow") if flows.empty?
+        execution.resetting = true
+        execution.wait(reason: "join")
+        execution.parent.track_inclusive_join
+      end
+      execution.take_all(flows)
+    end
   end
 
   class EventBasedGateway < Gateway
+    attr_accessor :instantiate
+
+    def execute(execution)
+      return super unless instantiate
+      target = outgoing.find { |flow| flow.target.id == execution.parent.start_event_id }
+      raise ExecutionError, "An event-based start requires a matching trigger" unless target
+      execution.end
+      execution.take(target)
+      execution.parent.child_by_step_id(target.target.id).signal
+    end
+
     #
     # RULE: when an event created from an event gateway is caught,
     # all other waiting events must be canceled.
     #
     def cancel_waiting_events(winner)
       flow_ids = outgoing.map(&:id)
-      winner.parent.waiting_children.each do |candidate|
-        next if candidate == winner
+      winner.parent.children.each do |candidate|
+        next if candidate == winner || candidate.ended?
 
         same_activation = if winner.event_gateway_id || candidate.event_gateway_id
           winner.event_gateway_id == candidate.event_gateway_id

@@ -18,7 +18,7 @@ module BPM::BPMN
   module Zeebe
     URI = "http://camunda.org/schema/zeebe/1.0"
     FEEL_URI = "https://www.omg.org/spec/DMN/20191111/FEEL/"
-    ACTIVITIES = %w[task serviceTask userTask receiveTask businessRuleTask scriptTask callActivity subProcess].freeze
+    ACTIVITIES = %w[task serviceTask userTask sendTask receiveTask businessRuleTask scriptTask callActivity subProcess].freeze
     EVENTS = %w[startEvent endEvent intermediateThrowEvent intermediateCatchEvent boundaryEvent].freeze
 
     Assignment = Data.define(:assignee, :candidate_groups, :candidate_users)

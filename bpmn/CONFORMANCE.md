@@ -1,0 +1,93 @@
+# BPMN 2.0.2 execution review
+
+The implementation target is [OMG BPMN 2.0.2 §2.3](https://www.omg.org/spec/BPMN/2.0.2/PDF#page=40).
+The [execution rules in chapter 13](https://www.omg.org/spec/BPMN/2.0.2/PDF#page=455)
+guide the runtime tests. The engine implements a subset. No certification is claimed.
+Modeling, choreography authoring, layout and BPEL mapping have separate obligations.
+
+## Interchange and admission
+
+```ruby
+engine = BPM::BPMN::Engine.new
+source = File.binread("order.bpmn")
+view = engine.read(source)
+view.processes.select(&:executable).map(&:id)
+view.imports.map(&:namespace)
+view.document     # a new namespaced Nokogiri DOM for inspection
+view.to_xml       # original bytes
+
+definitions = engine.compile(view.to_xml)
+exchange = definitions.collaborations.first
+exchange.participants.map { |pool| [pool.id, pool.process_ref, pool.black_box?] }
+exchange.message_flows.map { |edge| [edge.source.id, edge.target.id] }
+```
+
+The reader validates the bundled schemas and preserves unknown data, including
+BPMNDI. A read does not authorize execution. Compilation separately resolves
+references and checks registered extension handlers by URI and owner. DTDs are
+rejected. Neither schema locations nor import URLs are fetched. Register trusted
+declaration XML as `config.import("urn:orders", xml)`. Qualified references to
+imported messages can then bind by namespace. Arbitrary external process execution,
+WSDL resolution and automatic discovery of resources are outside that contract.
+
+## Coverage by rule
+
+| Area | Behavior exercised | Boundary of the implementation |
+| --- | --- | --- |
+| §§9–10, collaboration | Participants, optional process references, multiplicity, nested lanes, associations, text annotations, conversations and typed message endpoints | A lane has no access-control semantics. Choreography and conversation transformations are outside execution. |
+| §13.2, scopes | Explicit and implicit starts, embedded scopes, event handlers, call activities, termination and independent tokens | The host owns remote call selection and cancellation. The engine does not coordinate deployment versions. |
+| §13.3, work | Manual pass-through, explicit receive instantiation, send publisher, service operations, global task references, resource roles and ad-hoc selection | A user task requires a host. Service keys, identity, transport and transactionality are host contracts. Some global task types, rendering, resource parameters and complex ad-hoc behavior are unsupported. |
+| §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Custom multi-instance behavior definitions are unsupported. |
+| §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Arbitrary cyclic synchronization and parallel instantiating gateways need further tests and implementation. |
+| §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions. Top-level parallel multiple starts, mixed conditional starts and grouped conversation starts require a persistent collector. Conditional starts use caller-supplied variables. |
+| §§10, 13, data | Properties, data objects and references, named input/output sets, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. General XML typing, XSD value conversion, per-field assignments, optional set negotiation and general XPath need additional providers or implementation. |
+| §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Asynchronous compensation, distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
+
+## Host integration
+
+* Configure `config.operation("operationId", service: "serviceKey")` and
+  `config.service("serviceKey", callable)`. The callable receives scoped variables
+  and headers. Data stores need `config.data_store("storeId", adapter)` with
+  `read(execution)` and `write(execution, value)`. A declaration cannot install code.
+* A send task requires `config.message_publisher` to accept the execution and
+  resolved message. Inspect `execution.step.message_flows` to choose a route.
+  Standard property bindings are available via `execution.correlation_key(message)`
+  and `execution.correlation_key(message, outgoing: true)`. Reject missing keys.
+  Delivery guarantees and durable buffering belong to the host.
+* The host can inspect `execution.resource_assignments`. It must authenticate and
+  authorize the actor before performing work. Select ad-hoc work explicitly via
+  `scope.step.activate(scope, activity_id)`. External writes to the tree require
+  `root.check_conditions` before persistence. Normal starts and signals do this
+  automatically.
+* With `config.external_calls = true`, set `context.external_escalation_handler`
+  before starting or resuming a called instance. The host routes the uncaught
+  code to the caller synchronously. Return `:interrupt` when the caller closes
+  the call. A local boundary has priority over the callback.
+* Multi-instance output follows input order. When a completion condition ends
+  the loop early, unprocessed positions become null in the final array.
+  Interrupting the entire activity discards its partial output.
+* Use `timer.time_due(occurrence: n)` for the next start deadline after `n` firings.
+  A nil deadline means the cycle has ended. For an anchored interval, the anchor
+  is the first tick. Missed anchored ticks are skipped. The host persists the
+  count and invalidates obsolete jobs.
+
+## Reproduction
+
+The runtime regression cases are in [operational_semantics_test.rb](../test/bpmn/operational_semantics_test.rb).
+The Workflow service adds database, queue and integration tests in
+`spec/models/execution_semantics_spec.rb` and `spec/integration`. Keep FEEL and
+optional Zeebe behavior separate from the plain core.
+
+```sh
+bundle exec rake test:core test:bpmn
+bundle exec ruby test/miwg.rb /path/to/bpmn-miwg-test-suite/Reference
+```
+
+The second command checks the Git blob identities in [miwg.json](../test/miwg.json)
+against a local copy of the [MIWG reference files](https://github.com/bpmn-miwg/bpmn-miwg-test-suite/tree/master/Reference).
+It runs no external model. The reviewed 22 files contain 39 processes. All 22
+pass XSD validation and retain the original XML. The bare compiler admits four
+documents (A.1.0, A.2.0, A.4.0 and C.2.0). Those four contain no executable
+process. Workflow admits none of the 22 as a runnable upload. Vendor metadata,
+unsupported instructions and model constraints are reported separately at
+compile time. Use this evidence for interchange only.

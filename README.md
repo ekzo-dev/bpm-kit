@@ -239,30 +239,24 @@ end
 
 ## Execution coverage
 
-This release implements a subset of BPMN 2.0.2. Schema validity alone does not imply
-execution support.
+The [BPMN execution matrix](bpmn/CONFORMANCE.md) lists implemented rules, host
+responsibilities, tests and open gaps for BPMN 2.0.2. The core requires no vendor
+plugin, expression interpreter or decision engine.
 
-* Processes and embedded subprocesses, call activities, sequence flows, tasks, user,
-  service, receive, script and business rule tasks. References are resolved within
-  their scope. Plain IDs and qualified references to the target namespace are supported.
-  Explicit incoming and outgoing lists must agree with the endpoints. Outgoing order
-  determines exclusive gateway priority.
-* Exclusive, parallel, inclusive and event-based gateways. None, message, signal,
-  error, escalation, timer, link and terminate events in supported positions. The host
-  owns scheduling, cross-instance delivery, persistence, connectors and retries.
-  Repeating timer intervals use their duration. Finite cycle counts and fixed cycle
-  start dates are not tracked by the scheduler helper.
-* Numeric loop cardinality and plugin-provided collections with sequential and parallel
-  execution. The per-loop limit defaults to 10,000 and can be set with
-  `config.max_instances`. Apply application-specific resource and execution limits too.
+* Use `engine.read(xml)` for a schema-checked view with the original XML, diagram
+  layout, extension data, process list and imports. Use `engine.compile(xml)` for
+  executable models. Only registered operational instructions are admitted.
+* Compiled models include processes, collaborations, participant pools, nested
+  lanes, message flows, artifacts, explicit activity bindings and scoped data.
+  Choose a process by ID when a document contains multiple processes.
+* Execution covers independent tokens, gateway synchronization, standard and
+  multi-instance loops, conditional and multiple catches, event subprocesses,
+  error propagation, compensation and transaction cancellation in the supported
+  positions. The host owns delivery, persistence, deadlines and external effects.
 * The standard profile recognizes integer cardinalities and the XPath constants
   `true()` and `false()`. Other expressions require a language provider.
   Zeebe adds job types and headers, I/O mappings, properties, assignments, schedules,
   forms, subscriptions, loop collections, scripts, calls and decision bindings.
-* Imports, cross-document BPMN references, general XPath, conditional events,
-  compensation, executable ad-hoc and event subprocesses, and Camunda 7 are outside
-  this subset. BPMNDI and documentation are non-executable. Editing and lossless XML
-  round trips require the original document. DTDs are rejected.
 
 ## Verification and provenance
 
@@ -270,4 +264,4 @@ See the [comparison benchmark](benchmark/README.md) for timings and the
 [core source notes](bpmn/README.md#sources) for schema provenance. The execution code
 and regression suites derive from workflow-kit revision `e8d104f`. See the [DMN source notes](dmn/README.md#sources) for the DMN 1.3 through 1.6 schemas. The Connected Bits
 license is retained in each component. The test corpus includes corrected XML fixtures
-and one intentionally unsupported conditional event.
+and a negative case with a legacy expression outside the FEEL grammar.

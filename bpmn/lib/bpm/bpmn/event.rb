@@ -2,7 +2,7 @@
 
 module BPM::BPMN
   class Event < Step
-    attr_accessor :event_definitions
+    attr_accessor :event_definitions, :parallel_multiple, :interrupting
 
     def initialize(**attributes)
       super
@@ -98,7 +98,27 @@ module BPM::BPMN
     end
 
     def execute(execution)
-      event_definitions.each { |event_definition| event_definition.execute(execution) }
+      event_definitions.each do |definition|
+        break if execution.ended?
+        definition.execute(execution)
+      end
+    end
+
+    def arm(execution)
+      if event_definitions.size > 1 && execution.trigger_index.nil?
+        event_definitions.each_index do |index|
+          execution.execute_step(self, trigger_index: index, condition: execution.condition,
+            timer_occurrence: execution.timer_occurrence)
+        end
+        return
+      end
+      definition = execution.trigger_definition
+      definition&.execute(execution)
+      if definition.is_a?(TimerEventDefinition) && !execution.timer_expires_at
+        return execution.end if execution.attached_to_id || execution.event_scope_id
+        raise ExecutionError, "Timer #{id.inspect} has no remaining occurrences"
+      end
+      execution.wait
     end
 
   end
@@ -110,8 +130,21 @@ module BPM::BPMN
     end
 
     def execute(execution)
-      super
+      return arm(execution) if execution.event_scope_id || execution.trigger_index
       leave(execution)
+    end
+
+    def signal(execution)
+      scope = execution.parent
+      process = scope.step.element_by_id(execution.event_scope_id)
+      if interrupting
+        scope.children.each { |child| child.terminate unless child == execution || child.ended? }
+      elsif !is_timer? || timer_event_definition.recurring?
+        scope.execute_step(self, event_scope_id: process.id,
+          timer_occurrence: execution.timer_occurrence.to_i + 1, condition: execution.condition)
+      end
+      execution.end
+      scope.execute_step(process, start_event_id: id) unless scope.ended?
     end
   end
 
@@ -127,7 +160,7 @@ module BPM::BPMN
       super
       # Throwing an error/escalation may have triggered an interrupting boundary
       # that terminated this scope (and this event with it) — don't then continue.
-      return if execution.ended?
+      return if execution.ended? || execution.compensation_queue
 
       leave(execution)
     end
@@ -151,12 +184,10 @@ module BPM::BPMN
     end
 
     def execute(execution)
-      super
       # A catch-link is only reached via a throw-link jump, so it passes straight
       # through instead of waiting for an external signal.
       return leave(execution) if is_link?
-
-      execution.wait
+      arm(execution)
     end
 
     def signal(execution)
@@ -172,8 +203,7 @@ module BPM::BPMN
     end
 
     def execute(execution)
-      super
-      execution.wait
+      arm(execution)
     end
 
     def signal(execution)
@@ -184,10 +214,12 @@ module BPM::BPMN
         execution.attached_to.terminate
       end
       leave(execution)
-      # A later iteration can escalate again while the same host is active.
-      if !cancel_activity && is_escalation? && !execution.attached_to.ended?
-        execution.parent.execute_step(self, attached_to: execution.attached_to)
-      end
+      return if cancel_activity || execution.attached_to.ended?
+      return unless is_escalation? || is_signal? || is_message? || timer_event_definition&.recurring? ||
+        event_definitions.any?(ConditionalEventDefinition)
+
+      occurrence = execution.timer_occurrence.to_i + 1 if is_timer?
+      execution.parent.execute_step(self, attached_to: execution.attached_to, timer_occurrence: occurrence, condition: execution.condition)
     end
   end
 
@@ -201,7 +233,7 @@ module BPM::BPMN
       super
       # An error/escalation end event may have triggered an interrupting boundary
       # that terminated this scope — it has already left via the boundary path.
-      return if execution.ended?
+      return if execution.ended? || execution.compensation_queue
 
       execution.end_path
     end

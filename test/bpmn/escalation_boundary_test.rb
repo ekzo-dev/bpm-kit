@@ -138,6 +138,28 @@ module BPM::BPMN
       _(root.child_by_step_id("Normal")).must_be :completed?
     end
 
+    it "lets an external caller interrupt an uncaught escalation before the next flow" do
+      host = Engine.build do |config|
+        config.language BPM::FEEL, default: true
+        config.external_calls = true
+      end
+      xml = source.sub("<bpmn:process", '<bpmn:escalation id="Other" escalationCode="other"/><bpmn:process')
+        .sub('id="BED" escalationRef="Esc"', 'id="BED" escalationRef="Other"')
+      context = host.context(xml)
+      codes = []
+      context.external_escalation_handler = ->(code) { codes << code; :interrupt }
+      root = context.start
+      _(codes).must_equal ["rise"]
+      _(root).must_be :terminated?
+      _(root.child_by_step_id("Sub").child_by_step_id("IE")).must_be_nil
+      _(root.child_by_step_id("Normal")).must_be_nil
+
+      # A separate context shares only the model, not the caller's callback.
+      other = Context.new(processes: context.processes).start
+      _(other.child_by_step_id("Normal")).must_be :completed?
+      _(codes).must_equal ["rise"]
+    end
+
     it "rejects a missing declaration, a throw without a code or an expression on a catch" do
       [
         source.sub('escalationRef="Esc"', 'escalationRef="Missing"'),

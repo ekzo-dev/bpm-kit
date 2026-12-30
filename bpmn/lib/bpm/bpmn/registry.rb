@@ -41,13 +41,14 @@ module BPM::BPMN
       end
     end
 
-    attr_reader :rules, :services, :languages, :decisions, :default_language
-    attr_accessor :max_instances
+    attr_reader :imports, :stores, :operations, :rules, :services, :languages, :decisions, :default_language
+    attr_accessor :max_instances, :external_calls
     attr_accessor :codec, :listener, :message_publisher, :mapping_warning
 
     def initialize
       @rules = {}
       @services = {}
+      @imports, @stores, @operations = {}, {}, {}
       @languages = {}
       @plugins = []
       @codec = JsonValues
@@ -102,6 +103,22 @@ module BPM::BPMN
       @decisions = provider
     end
 
+    # Caller-supplied declaration documents only. Never fetch import locations.
+    def import(namespace, source)
+      raise ArgumentError, "Duplicate import #{namespace}" if imports.key?(namespace)
+      imports[namespace] = source.dup.freeze
+    end
+
+    def data_store(id, adapter)
+      raise ArgumentError, "Duplicate store #{id}" if stores.key?(id)
+      stores[id] = adapter
+    end
+
+    def operation(id, service:)
+      raise ArgumentError, "Duplicate operation #{id}" if operations.key?(id)
+      operations[id] = service
+    end
+
     def service(name, callable)
       raise ArgumentError, "Duplicate service #{name}" if services.key?(name)
       services[name] = callable
@@ -111,7 +128,7 @@ module BPM::BPMN
       unless max_instances.is_a?(Integer) && max_instances.positive?
         raise ArgumentError, "max_instances must be a positive integer"
       end
-      [rules, services, languages, @plugins].each(&:freeze)
+      [rules, imports, stores, operations, services, languages, @plugins].each(&:freeze)
       super
     end
   end

@@ -68,12 +68,12 @@
       <bpmn:outgoing>Flow_0gi9kt6</bpmn:outgoing>
       <bpmn:outgoing>Flow_0q1vtg3</bpmn:outgoing>
     </bpmn:parallelGateway>
-    <bpmn:parallelGateway id="Join" name="Join">
+    <bpmn:inclusiveGateway id="Join" name="Join">
       <bpmn:incoming>Flow_1652shv</bpmn:incoming>
       <bpmn:incoming>Flow_1iuc1xe</bpmn:incoming>
       <bpmn:incoming>Flow_066or8a</bpmn:incoming>
       <bpmn:outgoing>Flow_0ws7a4m</bpmn:outgoing>
-    </bpmn:parallelGateway>
+    </bpmn:inclusiveGateway>
     <bpmn:exclusiveGateway id="WantsCookie" name="User wants cookie?">
       <bpmn:incoming>Flow_0q1vtg3</bpmn:incoming>
       <bpmn:outgoing>Flow_0pb7kh6</bpmn:outgoing>

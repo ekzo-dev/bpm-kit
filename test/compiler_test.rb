@@ -215,11 +215,11 @@ class CompilerTest < Minitest::Spec
     assert_rejected(Nokogiri::XML(dtd), BPM::BPMN::InvalidDefinitionError)
   end
 
-  it "validates the full fixture corpus, with one deliberately unsupported event" do
+  it "validates the full fixture corpus, with one deliberately invalid expression" do
     Dir[File.join(__dir__, "fixtures/files/*.bpmn")].each do |path|
       xml = File.read(path)
       if File.basename(path) == "conditional_event_defintion_test.bpmn"
-        assert_rejected(xml, BPM::BPMN::UnsupportedInstruction)
+        assert_rejected(xml, BPM::FEEL::SourceError)
       else
         assert_instance_of BPM::BPMN::Definitions, engine.validate(xml), path
         assert engine.compile(xml, mode: :runtime).frozen?, path

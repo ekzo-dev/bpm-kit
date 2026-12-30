@@ -8,8 +8,28 @@ module BPM::BPMN
     def signal(execution) = leave(execution)
   end
 
+  class ManualTask < Task
+    def execute(execution) = leave(execution)
+  end
+
   class ReceiveTask < Task
+    attr_accessor :message_ref, :message, :instantiate
+
+    def execute(execution)
+      return leave(execution) if instantiate && execution.parent.start_event_id == id
+      super
+    end
+  end
+
+  class SendTask < Task
     attr_accessor :message_ref, :message
+
+    def execute(execution)
+      unless execution.context.registry.message_publisher&.call(execution, message)
+        raise ExecutionError, "No message publisher accepted send task #{id.inspect}"
+      end
+      leave(execution)
+    end
   end
 
   class UserTask < Task; end

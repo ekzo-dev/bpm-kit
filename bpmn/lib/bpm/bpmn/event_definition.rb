@@ -12,6 +12,10 @@ module BPM::BPMN
   # only carries the link name.
   class LinkEventDefinition < EventDefinition; end
 
+  class ConditionalEventDefinition < EventDefinition
+    attr_accessor :expression
+  end
+
   class EscalationEventDefinition < EventDefinition
     attr_accessor :escalation_ref, :escalation
 
@@ -69,7 +73,7 @@ module BPM::BPMN
 
     def execute(execution)
       if execution.step.is_throwing?
-        execution.throw_error(error_code)
+        execution.propagate_error(error_code)
       else
         execution.error_names.push error_name
       end
@@ -166,15 +170,11 @@ module BPM::BPMN
 
     def execute(execution)
       if execution.step.is_catching?
-        execution.timer_expires_at = time_due(execution)
+        execution.timer_expires_at = time_due(execution, occurrence: execution.timer_occurrence.to_i)
       end
     end
 
-    # The next time this timer is due, computed from now: an absolute date
-    # (timeDate), a relative duration (timeDuration), or the next tick of a cycle
-    # (timeCycle). Public so the host runtime can schedule timer start events and
-    # reschedule recurring ones.
-    def time_due(execution = nil)
+    def time_due(execution = nil, occurrence: 0, after: Time.current)
       value = if timer_expression
         variables = execution && !timer_expression.is_a?(Literal) ? execution.scope_variables : {}
         timer_expression.evaluate(variables)
@@ -184,29 +184,47 @@ module BPM::BPMN
       raise ExecutionError, "Empty timer expression" if value.nil?
 
       if time_date
-        (Time.zone || Time).parse(value.to_s)
+        value.respond_to?(:to_time) && !value.is_a?(String) ? value.to_time : (Time.zone || Time).iso8601(value.to_s)
       elsif time_duration
-        Time.current + ActiveSupport::Duration.parse(value.to_s)
+        after + ActiveSupport::Duration.parse(value.to_s)
       elsif time_cycle
-        next_cycle(value.to_s)
+        next_cycle(value.to_s, occurrence, after)
       end
+    rescue ArgumentError, ActiveSupport::Duration::ISO8601Parser::ParsingError => error
+      raise ExecutionError, "Invalid timer #{id.inspect}: #{error.message}"
     end
 
-    # Whether the timer repeats (timeCycle) and should be rescheduled after firing.
-    def recurring?
-      time_cycle.present?
-    end
+    def recurring? = time_cycle.present?
 
     private
 
-    # timeCycle is either an ISO 8601 repeating interval (`R[n]/[start/]<duration>`)
-    # or a cron expression. (Repeat counts like R5 are treated as unbounded.)
-    def next_cycle(expression)
-      if expression.start_with?("R")
-        Time.current + ActiveSupport::Duration.parse(expression.split("/").last)
-      else
-        Fugit::Cron.parse(expression)&.next_time(Time.current)&.to_t
+    def next_cycle(expression, occurrence, after)
+      unless expression.start_with?("R")
+        cron = Fugit::Cron.parse(expression)
+        raise ExecutionError, "Invalid timer cycle" unless cron
+        return cron.next_time(after).to_t
       end
+
+      match = %r{\AR(\d*)/(?:(.*?)/)?(P[^/]+)\z}.match(expression)
+      raise ExecutionError, "Invalid repeating interval" unless match
+      count = match[1].presence&.to_i
+      duration = ActiveSupport::Duration.parse(match[3])
+      unless duration.value.positive? && duration.parts.values.none?(&:negative?)
+        raise ExecutionError, "A repeating interval must be positive"
+      end
+      return if count && occurrence >= count
+      return after + duration unless match[2]
+
+      # An anchored schedule must keep its phase across delayed jobs. Use
+      # calendar arithmetic for months and years and skip missed occurrences.
+      anchor = (Time.zone || Time).iso8601(match[2])
+      # After a delivery the current tick has already been consumed, even
+      # when earlier ticks were skipped before the subscription was created.
+      index = (occurrence..).bsearch do |candidate|
+        deadline = anchor + duration * candidate
+        deadline > after || (occurrence.zero? && deadline == after)
+      end
+      anchor + duration * index unless count && index >= count
     end
   end
 end

@@ -2,8 +2,10 @@
 
 module BPM::BPMN
   class Definitions < Element
+    include Correlation
+    attr_reader :correlation_keys, :correlation_properties
     attr_accessor :target_namespace, :exporter, :exporter_version, :expression_language
-    attr_reader :processes, :messages, :errors, :signals, :escalations, :item_definitions
+    attr_reader :resources, :global_tasks, :imports, :interfaces, :data_stores, :collaborations, :processes, :messages, :errors, :signals, :escalations, :item_definitions
 
     def self.from_xml(source, engine: Engine.new, mode: :both)
       document = XML::Document.parse(source)
@@ -13,7 +15,10 @@ module BPM::BPMN
     def initialize(**attributes)
       super
       @processes, @messages, @errors, @signals, @escalations, @item_definitions = [], [], [], [], [], []
-      @records = {}
+      @interfaces, @data_stores, @collaborations = [], [], []
+      @resources, @global_tasks = [], []
+      @imports, @records = {}, {}
+      @correlation_keys, @correlation_properties = [], []
     end
 
     def add(record, collection)
@@ -22,6 +27,10 @@ module BPM::BPMN
     end
 
     def lookup(id, type)
+      if id&.start_with?("{")
+        uri, _, local = id[1..].rpartition("}")
+        return imports[uri]&.lookup(local, type)
+      end
       record = @records[id]
       record if record.is_a?(type)
     end

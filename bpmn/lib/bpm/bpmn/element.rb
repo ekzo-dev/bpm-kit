@@ -36,8 +36,19 @@ module BPM::BPMN
     def inspect = "#<#{self.class.name} @id=#{id.inspect} @name=#{name.inspect}>"
   end
 
-  class Message < Element; end
+  class Message < Element
+    attr_accessor :paths, :item_ref
+  end
   class Signal < Element; end
+  class Resource < Element; end
+
+  class ResourceRole < Element
+    attr_accessor :kind, :resource_ref, :resource, :assignment
+
+    def resolve(execution)
+      assignment ? execution.evaluate_expression(assignment) : resource&.id
+    end
+  end
 
   class Error < Element
     attr_accessor :error_code

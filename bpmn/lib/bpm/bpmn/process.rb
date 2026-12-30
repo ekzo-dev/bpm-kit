@@ -3,16 +3,18 @@
 module BPM::BPMN
   class Process < Step
     COLLECTIONS = %i[start_events end_events intermediate_catch_events intermediate_throw_events
-      boundary_events tasks receive_tasks user_tasks service_tasks script_tasks business_rule_tasks
+      boundary_events participants lane_sets artifacts tasks manual_tasks send_tasks receive_tasks user_tasks service_tasks script_tasks business_rule_tasks
       call_activities sub_processes ad_hoc_sub_processes exclusive_gateways parallel_gateways
-      inclusive_gateways event_based_gateways sequence_flows].freeze
+      inclusive_gateways complex_gateways event_based_gateways sequence_flows].freeze
 
+    attr_reader :correlation_subscriptions, :message_bindings
     attr_reader :elements, *COLLECTIONS
-    attr_accessor :is_executable
+    attr_accessor :is_executable, :triggered_by_event
 
     def initialize(**attributes)
       super
       @elements = {}
+      @correlation_subscriptions, @message_bindings = [], {}
       COLLECTIONS.each { |name| instance_variable_set("@#{name}", []) }
     end
 
@@ -22,10 +24,29 @@ module BPM::BPMN
     end
 
     def element_by_id(id) = @index[id]
+    def gateway_starters
+      event_based_gateways.select(&:instantiate).flat_map { |gateway| gateway.outgoing.map(&:target) }
+    end
+
+    def event_starters = start_events + gateway_starters.grep(IntermediateCatchEvent)
+    def message_starters = receive_tasks.select(&:instantiate) + gateway_starters.grep(ReceiveTask)
     def default_start_event = start_events.find(&:is_none?)
 
     def wire_references(definitions, executable: is_executable)
+      resolve_resources(definitions)
       @index = elements.dup
+      data_items.each do |item|
+        if item.kind == "dataObjectReference"
+          item.target = resolve_item(item.reference, "dataObject")
+        elsif item.kind == "dataStoreReference"
+          item.target = definitions.lookup(item.reference, DataItem)
+          item.invalid!("Unknown store #{item.reference.inspect}") unless item.target
+          if executable && !engine.registry.stores.key?(item.reference)
+            item.invalid!("Unbound data store #{item.reference.inspect}")
+          end
+        end
+      end
+      lane_sets.each { |set| set.wire_references(self) }
       sequence_flows.each do |flow|
         flow.source = local_step(flow, flow.source_ref)
         flow.target = local_step(flow, flow.target_ref)
@@ -35,6 +56,21 @@ module BPM::BPMN
 
       elements.each_value do |step|
         next unless step.is_a?(Step)
+        step.resolve_resources(definitions) unless step.is_a?(Process)
+        step.resolve_associations(self)
+        if step.is_a?(CallActivity) && step.process_id_expression.is_a?(Literal)
+          step.global_task = definitions.lookup(step.process_id_expression.text, Task)
+          @index[step.global_task.id] = step.global_task if step.global_task
+        end
+        if step.is_a?(Activity) && step.operation_ref
+          step.operation = definitions.lookup(step.operation_ref, Operation)
+          step.invalid!("Unknown operation #{step.operation_ref.inspect}") unless step.operation
+          if step.is_a?(ServiceTask)
+            binding = engine.registry.operations[step.operation_ref]
+            step.invalid!("Conflicting operation binding") if binding && step.implementation
+            step.implementation = OperationBinding.new(binding) if binding
+          end
+        end
         check_edges(step, step.incoming, :incoming)
         check_edges(step, step.outgoing, :outgoing)
         if step.default_ref
@@ -44,15 +80,34 @@ module BPM::BPMN
 
         case step
         when SubProcess
+          if step.triggered_by_event
+            if step.incoming.any? || step.outgoing.any? || !step.start_events.one? || step.start_events.first.is_none?
+              step.invalid!("An event subprocess needs one triggered start and no external sequence flows")
+            end
+          end
           step.wire_references(definitions, executable: executable)
           @index.merge!(step.index)
-        when ReceiveTask
-          step.message = definitions.message_by_id(step.message_ref)
+        when EventBasedGateway
+          if step.instantiate
+            step.invalid!("Event start gateway cannot have an incoming flow") if step.incoming.any?
+            if step.outgoing.empty? || step.outgoing.any? { |f| !(f.target.is_a?(ReceiveTask) || f.target.is_a?(IntermediateCatchEvent)) || !f.target.incoming.one? }
+              step.invalid!("Expected exclusive event start targets")
+            end
+          end
+        when ReceiveTask, SendTask
+          if step.is_a?(ReceiveTask) && step.instantiate && step.incoming.any?
+            step.invalid!("An instantiating receive task cannot have incoming flows")
+          end
+          step.message = step.message_ref ? definitions.message_by_id(step.message_ref) : step.operation&.input
+          if step.operation && step.operation.input != step.message
+            step.invalid!("Operation and message do not match")
+          end
           step.invalid!("Unknown message #{step.message_ref.inspect}") unless step.message
         when Event
           wire_event(step, definitions, executable)
         end
       end
+      wire_compensation
     end
 
     protected
@@ -60,6 +115,32 @@ module BPM::BPMN
     attr_reader :index
 
     private
+
+    def wire_compensation
+      boundary_events.each do |event|
+        if event.event_definitions.any?(CompensateEventDefinition)
+          links = artifacts.grep(Association).select { |link| link.source_ref == event.id }
+          event.invalid!("Expected one compensation association") unless links.one? && event.outgoing.empty?
+          handler = local_step(event, links.first.target_ref)
+          unless handler.for_compensation && handler.incoming.empty? && handler.outgoing.empty?
+            event.invalid!("Invalid compensation handler")
+          end
+          host = event.attached_to
+          event.invalid!("Duplicate compensation handler") if host.compensation_handler
+          host.compensation_handler = handler
+        elsif event.event_definitions.any?(CancelEventDefinition)
+          unless event.attached_to.is_a?(Transaction) && event.cancel_activity
+            event.invalid!("A cancel boundary must interrupt a transaction")
+          end
+        end
+      end
+      sub_processes.grep(Transaction).each do |transaction|
+        next unless transaction.end_events.any? { |event| event.event_definitions.any?(CancelEventDefinition) }
+        unless transaction.attachments.one? { |event| event.event_definitions.any?(CancelEventDefinition) }
+          transaction.invalid!("A cancelling transaction requires one cancel boundary")
+        end
+      end
+    end
 
     def local_step(owner, id)
       step = elements[id]
@@ -90,8 +171,30 @@ module BPM::BPMN
         host.attachments << event
       end
 
+      if event.event_definitions.size > 1
+        if event.is_throwing? && event.event_definitions.any? { |d| !d.is_a?(MessageEventDefinition) && !d.is_a?(SignalEventDefinition) }
+          event.invalid!("Unsupported combination of throw definitions")
+        end
+        allowed = [MessageEventDefinition, SignalEventDefinition, TimerEventDefinition, ConditionalEventDefinition]
+        if event.is_catching? && event.event_definitions.any? { |d| !allowed.include?(d.class) }
+          event.invalid!("Unsupported combination of catch definitions")
+        end
+        if event.is_a?(StartEvent) && !triggered_by_event &&
+            (event.parallel_multiple || event.event_definitions.any?(ConditionalEventDefinition))
+          event.invalid!("A parallel or mixed conditional process start requires a persistent trigger group")
+        end
+      end
       event.event_definitions.each do |definition|
         case definition
+        when CancelEventDefinition
+          unless event.is_a?(BoundaryEvent) || (event.is_a?(EndEvent) && is_a?(Transaction))
+            event.invalid!("Invalid cancel event")
+          end
+        when CompensateEventDefinition
+          unless event.is_throwing? || event.is_a?(BoundaryEvent)
+            event.invalid!("Unsupported compensation catch")
+          end
+          local_step(event, definition.activity_ref) if definition.activity_ref
         when MessageEventDefinition
           definition.message = definitions.message_by_id(definition.message_ref)
           event.invalid!("Unknown message #{definition.message_ref.inspect}") unless definition.message
@@ -113,20 +216,47 @@ module BPM::BPMN
     def validate_start_and_end_events!
       if start_events.any? && end_events.empty?
         raise InvalidDefinitionError, "Process scope #{id.inspect} has a start event but no end event"
-      elsif end_events.any? && start_events.empty?
+      elsif end_events.any? && start_events.empty? && message_starters.empty? && gateway_starters.empty?
         raise InvalidDefinitionError, "Process scope #{id.inspect} has an end event but no start event"
       end
       (sub_processes + ad_hoc_sub_processes).each(&:validate_start_and_end_events!)
     end
 
     def execute(execution)
+      sub_processes.select(&:triggered_by_event).each do |sub|
+        execution.execute_step(sub.start_events.first, event_scope_id: sub.id)
+      end
+      if execution.start_event_id
+        gateway = event_based_gateways.find do |candidate|
+          candidate.instantiate && candidate.outgoing.any? { |flow| flow.target.id == execution.start_event_id }
+        end
+        return execution.execute_step(gateway) if gateway
+      end
       start_event = if execution.start_event_id
-        start_events.find { |event| event.id == execution.start_event_id }
+        (start_events + message_starters).find { |event| event.id == execution.start_event_id }
       else
         default_start_event
       end
-      raise ExecutionError.new("Process must have at least one start event.") if start_event.blank?
-      execution.execute_step(start_event)
+      if start_event
+        if start_event.is_a?(StartEvent) && !triggered_by_event
+          condition = start_event.event_definitions.find { |d| d.is_a?(ConditionalEventDefinition) }
+          if condition && !execution.evaluate_condition(condition.expression)
+            raise ExecutionError, "Start condition is false"
+          end
+        end
+        return execution.execute_step(start_event)
+      end
+
+      if start_events.empty? && !execution.start_event_id
+        entries = elements.values.select do |element|
+          element.is_a?(Step) && !element.for_compensation && element.incoming.empty? && !element.is_a?(Event) &&
+            !(element.is_a?(EventBasedGateway) && element.instantiate) &&
+            !(element.is_a?(ReceiveTask) && element.instantiate) &&
+            !(element.is_a?(SubProcess) && element.triggered_by_event)
+        end
+        return execution.execute_steps(entries) if entries.any?
+      end
+      raise ExecutionError, "Process must have at least one start event."
     end
 
   end
@@ -137,14 +267,51 @@ module BPM::BPMN
     end
   end
 
-  class AdHocSubProcess < SubProcess; end
+  class Transaction < SubProcess; end
+
+  # An ad-hoc scope needs a selection by the host. Merely drawing tasks in
+  # the scope is not permission to execute all of them.
+  class AdHocSubProcess < SubProcess
+    attr_accessor :completion_condition, :sequential, :cancel_remaining
+
+    def execute(execution) = execution.wait(reason: "ad_hoc")
+
+    def activate(execution, id)
+      task = elements[id]
+      unless execution.wait_reason == "ad_hoc" && (task.is_a?(Activity) || task.is_a?(SubProcess)) &&
+          task.incoming.empty? && !task.for_compensation && !(task.is_a?(SubProcess) && task.triggered_by_event)
+        raise ExecutionError, "Unavailable ad-hoc activity #{id.inspect}"
+      end
+      if sequential && !execution.paths_finished?
+        raise ExecutionError, "Another ad-hoc activity is still running"
+      end
+      execution.execute_step(task)
+    end
+
+    def finish_path(execution)
+      if completion_condition && execution.evaluate_condition(completion_condition)
+        execution.wait_reason = "closing"
+      end
+      if execution.wait_reason == "closing" && (cancel_remaining || execution.paths_finished?)
+        leave(execution)
+      end
+    end
+
+    def signal(execution)
+      raise ExecutionError, "The ad-hoc completion condition is false" if completion_condition
+      execution.wait_reason = "closing"
+      finish_path(execution)
+    end
+  end
 
   class CallActivity < Activity
-    attr_accessor :process_id_expression
+    attr_accessor :process_id_expression, :global_task
 
     def execute(execution)
+      return execution.execute_step(global_task) if global_task
       process_id = execution.called_process_id
       execution.wait
+      return if execution.context.registry.external_calls
       process = execution.context.process_by_id(process_id) if process_id
       execution.execute_step(process.default_start_event) if process
     end
@@ -152,7 +319,7 @@ module BPM::BPMN
     def signal(execution) = leave(execution)
 
     def propagate_unmapped_variables?
-      extensions[:call]&.propagate_all_child_variables == true
+      global_task || extensions[:call]&.propagate_all_child_variables == true
     end
   end
 end

@@ -39,6 +39,19 @@ module BPM::BPMN
         _(execution.variables["results"]).must_equal [10, 20, 30]
       end
 
+      it "keeps slots for canceled instances when a completion condition is met after restore" do
+        closing = "</bpmn:multiInstanceLoopCharacteristics>"
+        condition = "<bpmn:completionCondition>=numberOfCompletedInstances &gt;= 2</bpmn:completionCondition>"
+        model = engine.context(sources.sub(closing, condition + closing))
+        root = model.start(process_id: "ParallelReview", variables: { items: [10, 20, 30] })
+        root.child_by_step_id("PReview").multi_instance_instances[1].signal({ score: 20 })
+        restored = model.restore(root.serialize)
+        waiting = restored.child_by_step_id("PReview").multi_instance_instances
+        waiting[0].signal({ score: 10 })
+        _(waiting[2].terminated?).must_equal true
+        _(restored.variables["results"]).must_equal [10, 20, nil]
+      end
+
       it "collects loopCounter directly without exporting it to the process" do
         xml = sources.sub('outputElement="=score"', 'outputElement="=loopCounter"')
         root = engine.context(xml).start(process_id: "ParallelReview", variables: { items: [10, 20] })

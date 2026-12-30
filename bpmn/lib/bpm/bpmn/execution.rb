@@ -2,13 +2,16 @@
 
 module BPM::BPMN
   class Execution
+    include Compensation
     NO_RESULT = Object.new.freeze
     private_constant :NO_RESULT
 
     attr_accessor :id, :status, :started_at, :ended_at, :variables, :local_variables, :tokens_in, :tokens_out, :start_event_id, :timer_expires_at, :message_names, :error_names, :escalation_names, :condition
     attr_accessor :step, :parent, :children, :context, :attached_to_id
     attr_accessor :remaining_instances, :multi_instance_instance, :multi_instance_index, :multi_instance_items
-    attr_accessor :wait_reason, :event_gateway_id
+    attr_accessor :resetting
+    attr_accessor :timer_occurrence, :event_scope_id, :trigger_index
+    attr_accessor :wait_reason, :event_gateway_id, :uncaught_error_code
 
     delegate :print, to: :printer
 
@@ -16,6 +19,7 @@ module BPM::BPMN
       Execution.new(context: context, step: process, variables: variables, start_event_id: start_event_id, parent: parent).tap do |execution|
         context.executions.push execution
         execution.start
+        execution.check_conditions
       end
     end
 
@@ -29,7 +33,7 @@ module BPM::BPMN
     end
 
     # Each engine owns a value codec for snapshots.
-    SERIALIZED_ATTRIBUTES = %w[variables local_variables multi_instance_items].freeze
+    SERIALIZED_ATTRIBUTES = %w[variables local_variables multi_instance_items compensation_inputs compensation_stack compensation_queue].freeze
     # Callers of older engines have to copy the entire snapshot before restore.
     PRESERVES_SNAPSHOT = true
 
@@ -60,6 +64,9 @@ module BPM::BPMN
         execution.children = child_attributes.map do |ca|
           Execution.from_json(ca, context: context).tap { |child| child.parent = execution }
         end if child_attributes
+        execution.track_conditions if execution.waiting? && execution.trigger_definition.is_a?(ConditionalEventDefinition)
+        execution.track_conditions if execution.children.any?(&:conditions?)
+        execution.track_inclusive_join if execution.children.any? { |c| c.wait_reason == "join" && c.step.is_a?(InclusiveGateway) }
         # A previous snapshot format derived this counter by scanning all
         # instances after each completion. Derive it once during restore.
         if execution.multi_instance_body? && !execution.ended? && execution.remaining_instances.nil?
@@ -82,6 +89,7 @@ module BPM::BPMN
       @variables = @variables&.with_indifferent_access || {}.with_indifferent_access
       # Input-mapped variables — local to this scope, never propagated up.
       @local_variables = @local_variables&.with_indifferent_access || {}.with_indifferent_access
+      @timer_expires_at = Time.iso8601(@timer_expires_at) if @timer_expires_at.is_a?(String)
       @tokens_in ||= []
       @tokens_out ||= []
       @message_names ||= []
@@ -115,38 +123,53 @@ module BPM::BPMN
     end
 
     def execute_steps(steps)
-      steps.each { |step| execute_step(step) }
+      steps.each_with_index do |step, index|
+        break if ended?
+        @starting_paths = index + 1 < steps.size
+        execute_step(step)
+      end
+    ensure
+      @starting_paths = false
     end
 
-    def execute_step(step, attached_to: nil, sequence_flow: nil, event_gateway_id: nil)
-      # A blocked exclusive decision belongs to its incoming token. A second
-      # arrival must make its own decision even while the first is waiting.
-      reusable = !step.is_a?(ExclusiveGateway) && !event_gateway_id
-      if reusable
-        # Rebuild lazily after restore, keeping completed history off the lookup path.
-        @active_steps ||= children.each_with_object({}) do |child, active|
-          active[child.step.id] = child unless child.ended? || child.event_gateway_id
+    def paths_finished?
+      !@starting_paths && children.all?(&:path_ended?)
+    end
+
+    def execute_step(step, attached_to: nil, sequence_flow: nil, event_gateway_id: nil, **options)
+      # Only synchronizing gateways consume multiple arrivals. Queue excess
+      # tokens on distinct visits so a join consumes at most one per edge.
+      if sequence_flow && step.is_a?(Gateway) && step.synchronizing?
+        join = children.find do |child|
+          child.step.equal?(step) && child.wait_reason == "join" && !child.tokens_in.include?(sequence_flow.id)
         end
-        child_execution = @active_steps[step.id]
+        if join
+          join.tokens_in << sequence_flow.id
+          join.continue
+          return join
+        end
       end
-      unless child_execution
-        child_execution = Execution.new(context: context, step: step, parent: self, attached_to_id: attached_to&.id, event_gateway_id: event_gateway_id)
-        children.push(child_execution)
-        @active_steps[step.id] = child_execution if reusable
-      end
-      child_execution.tokens_in += [sequence_flow.id] if sequence_flow
-      child_execution.start
+
+      child = Execution.new(context: context, step: step, parent: self,
+        attached_to_id: attached_to&.id, event_gateway_id: event_gateway_id, **options)
+      children << child
+      child.tokens_in << sequence_flow.id if sequence_flow
+      child.start
+      child
     end
 
     def start
       @status = "started"
       @started_at = Time.current
-      map_input_variables unless multi_instance_body?
+      map_input_variables unless multi_instance_body? || trigger_index
       context.notify_listener(:execution_started, execution: self)
       # The loop body owns the boundary events. Each iteration shares its
       # step, but an interrupting boundary must terminate the whole body.
       if parent && !multi_instance_instance
-        step.attachments.each { |attachment| parent.execute_step(attachment, attached_to: self) }
+        step.attachments.each do |attachment|
+          next if attachment.event_definitions.any?(CompensateEventDefinition)
+          parent.execute_step(attachment, attached_to: self)
+        end
       end
       if multi_instance_body?
         start_multi_instance
@@ -172,7 +195,11 @@ module BPM::BPMN
     end
 
     def start_multi_instance
-      if step.multi_instance.cardinality
+      if step.multi_instance.is_a?(StandardLoop)
+        @remaining_instances = step.multi_instance.maximum || context.registry.max_instances
+        return step.leave(self) if @remaining_instances.zero? || (step.multi_instance.test_before && !loop_continues?(0))
+        return start_sequential(0)
+      elsif step.multi_instance.cardinality
         count = evaluate_expression(step.multi_instance.cardinality)
         raise ExecutionError, "Invalid loop cardinality" unless count.is_a?(Integer) && count >= 0
       else
@@ -212,11 +239,38 @@ module BPM::BPMN
     def advance_multi_instance(instance)
       collect_output(instance) if step.multi_instance.output_collection.present?
       @remaining_instances -= 1
+      if step.multi_instance.is_a?(StandardLoop)
+        loop = step.multi_instance
+        count = instance.multi_instance_index + 1
+        return step.leave(self) if (loop.maximum && count >= loop.maximum) || !loop_continues?(count)
+        raise ExecutionError, "Loop #{step.id.inspect} exceeded the instance limit" if count >= context.registry.max_instances
+      elsif step.multi_instance.completion_condition
+        completed = children.count(&:completed?)
+        active = step.multi_instance.sequential? ? 0 : @remaining_instances
+        values = scope_variables.merge("nrOfInstances" => completed + @remaining_instances,
+          "nrOfActiveInstances" => active, "nrOfCompletedInstances" => completed,
+          "numberOfInstances" => completed + @remaining_instances,
+          "numberOfActiveInstances" => active, "numberOfCompletedInstances" => completed)
+        if evaluate_expression(step.multi_instance.completion_condition, variables: values) == true
+          # Keep slots for canceled or never-started items in the final output.
+          if step.multi_instance.output_collection.present?
+            output = variables.fetch(step.multi_instance.output_collection)
+            output.fill(nil, output.size...(completed + @remaining_instances))
+          end
+          children.each { |child| child.terminate unless child.ended? }
+          @remaining_instances = 0
+        end
+      end
       if @remaining_instances.zero?
         step.leave(self)
       elsif step.multi_instance.sequential? && !@starting_sequential
         start_sequential(instance.multi_instance_index + 1)
       end
+    end
+
+    def loop_continues?(count)
+      condition = step.multi_instance.condition
+      !condition || evaluate_expression(condition, variables: scope_variables.merge("loopCounter" => count)) == true
     end
 
     # A subprocess can complete inside start, re-entering advance_multi_instance.
@@ -252,6 +306,7 @@ module BPM::BPMN
     end
 
     def wait(reason: nil)
+      track_conditions if trigger_definition.is_a?(ConditionalEventDefinition)
       @wait_reason = reason
       @status = "waiting"
       context.notify_listener(:execution_waited, execution: self)
@@ -262,21 +317,16 @@ module BPM::BPMN
       self.end
     end
 
-    def forget_active(child)
-      @active_steps.delete(child.step.id) if @active_steps && @active_steps[child.step.id].equal?(child)
-    end
-    protected :forget_active
-
     def end(notify_parent = false)
       @wait_reason = nil
       @status = "completed" unless status == "terminated"
-      propagate_variables
+      register_compensation if step.compensation_handler || compensation_stack
+      propagate_variables unless terminated?
       @ended_at = Time.current
-      parent&.forget_active(self) unless multi_instance_instance
       context.notify_listener(:execution_ended, execution: self)
       children.each { |child| child.terminate unless child.ended? }
       if parent && !multi_instance_instance && step.attachments.any?
-        parent.children.each { |child| child.terminate if child.attached_to_id == id && child.waiting? }
+        parent.children.each { |child| child.terminate if child.attached_to_id == id && !child.ended? && !child.firing? }
       end
       parent.has_ended(self) if parent && notify_parent
     end
@@ -285,20 +335,30 @@ module BPM::BPMN
     # start even when every child currently in the scope has already ended.
     def end_path
       self.end
-      parent.has_ended(self) if parent && !parent.ended? && parent.children.all?(&:path_ended?)
+      return unless parent && !parent.ended?
+      if parent.step.is_a?(AdHocSubProcess)
+        parent.step.finish_path(parent)
+      elsif parent.paths_finished?
+        parent.has_ended(self)
+      else
+        parent.reconsider_joins
+      end
     end
 
     def path_ended?
-      ended? && !@pending_outgoing
+      event_scope_id || (ended? && !@pending_outgoing)
     end
 
     def take_all(sequence_flows)
+      @pending_flows = sequence_flows.map(&:id) if sequence_flows.size > 1
       sequence_flows.each_with_index do |sequence_flow, index|
         break if parent.ended?
         @pending_outgoing = index + 1 < sequence_flows.size
+        @pending_flows&.shift
         take(sequence_flow)
       end
     ensure
+      @pending_flows = nil
       @pending_outgoing = false
     end
 
@@ -309,29 +369,110 @@ module BPM::BPMN
       context.notify_listener(:flow_taken, execution: self, sequence_flow: sequence_flow)
       gateway_id = id if step.is_a?(EventBasedGateway)
       parent.execute_step(to_step, sequence_flow: sequence_flow, event_gateway_id: gateway_id)
+      parent.reconsider_joins
     end
 
     def signal(result = NO_RESULT)
       raise ExecutionError.new("Cannot signal a step execution that has ended.") if ended?
+      if trigger_index
+        parent.condition = condition if trigger_definition.is_a?(ConditionalEventDefinition)
+        self.end
+        parent.variables.merge!(result_to_variables(result)) unless result.equal?(NO_RESULT)
+        if !step.parallel_multiple || parent.children.all?(&:ended?)
+          parent.signal
+        end
+        return
+      end
+      @firing = true
       @variables.merge!(result_to_variables(result)) unless result.equal?(NO_RESULT)
       # For snapshots created before event_gateway_id, the incoming flow
       # still identifies the gateway that opened the waiting catches.
       event_flow = step.incoming.find { |flow| flow.source.is_a?(EventBasedGateway) && tokens_in.include?(flow.id) }
       event_flow.source.cancel_waiting_events(self) if event_flow
       step.signal(self)
+      root = self
+      root = root.parent while root.parent
+      root.check_conditions
+    end
+
+    def firing? = @firing
+
+    def catch_message
+      return step.message if step.is_a?(ReceiveTask)
+      trigger_definition.message if trigger_definition.is_a?(MessageEventDefinition)
+    end
+
+    def resource_assignments
+      step.resource_roles.map { |role| [role.kind, role.resolve(self)] }
+    end
+
+    def correlation_key(message, outgoing: false)
+      scope = self
+      scope = scope.parent while scope.parent
+      paths = outgoing ? message.paths : scope.step.message_bindings[message.id]
+      return unless paths
+      values = paths.map { |expression| evaluate_expression(expression) }
+      if values.any? { |value| value.nil? || value.is_a?(Array) || value.is_a?(Hash) }
+        raise ExecutionError, "Missing or non-scalar correlation property"
+      end
+      values.length == 1 ? values.first.to_s : JSON.generate(values)
+    end
+
+    def trigger_definition
+      step.event_definitions[trigger_index || 0] if step.is_a?(Event)
+    end
+
+    # Evaluate conditions at a stable point after a variable write. Re-arm
+    # non-interrupting conditions on the next false-to-true transition.
+    def conditions? = @conditions
+
+    def track_conditions
+      return if @conditions
+      @conditions = true
+      parent&.track_conditions
+    end
+
+    def check_conditions
+      return if !conditions? || ended? || @checking_conditions
+      begin
+        @checking_conditions = true
+        context.registry.max_instances.times do
+          match = ready_condition
+          return unless match
+          match.condition = true
+          match.signal
+        end
+        raise ExecutionError, "Conditional events did not settle"
+      ensure
+        @checking_conditions = false
+      end
+    end
+
+    def ready_condition
+      return if !conditions? || ended?
+      if waiting? && trigger_definition.is_a?(ConditionalEventDefinition)
+        ready = evaluate_condition(trigger_definition.expression)
+        return self if ready && !condition
+        self.condition = ready
+      end
+      children.each do |child|
+        match = child.ready_condition
+        return match if match
+      end
+      nil
     end
 
     def throw_message(message_name, variables: {})
       # An event throws in its enclosing scope. Direct calls on a process or
       # subprocess execution already address that scope.
       scope = step.is_a?(BPM::BPMN::Event) && step.is_throwing? ? parent : self
-      scope.waiting_children.each do |child|
-        step = child.step
-        if (step.is_a?(BPM::BPMN::ReceiveTask) && step.message.name == message_name) ||
-           (step.is_a?(BPM::BPMN::Event) && step.message_event_definitions.any? { |definition| definition.message_name == message_name })
-          child.signal(variables)
-          break
-        end
+      scope.children.each do |child|
+        next if child.ended?
+        candidates = child.step.is_a?(Event) && !child.waiting? ? child.waiting_children : [child]
+        match = candidates.find { |node| node.waiting? && node.catch_message&.name == message_name }
+        next unless match
+        match.signal(variables)
+        break
       end
       context.notify_listener(:message_thrown, execution: self, message_name: message_name)
     end
@@ -352,22 +493,39 @@ module BPM::BPMN
       boundary
     end
 
+    # BPMN error ends escape the entire process if no enclosing handler
+    # accepts the code. A host running the caller in another instance can
+    # resume the call as an error using the saved code.
+    def propagate_error(code)
+      return if throw_error(code)
+
+      root = self
+      root = root.parent while root.parent
+      root.uncaught_error_code = code
+      root.terminate
+    end
+
     def throw_escalation(escalation_code, variables: {})
       boundary = catching_boundary(escalation_code, EscalationEventDefinition, &:escalation_code)
       boundary&.signal(variables)
+      if !boundary && context.registry.external_calls && context.external_escalation_handler&.call(escalation_code) == :interrupt
+        root = self
+        root = root.parent while root.parent
+        root.terminate
+      end
       context.notify_listener(:escalation_thrown, execution: self, escalation_code: escalation_code)
       boundary
     end
 
     def timer_expired?
-      waiting? && timer_expires_at.present? && Time.current > timer_expires_at
+      waiting? && timer_expires_at.present? && Time.current >= timer_expires_at
     end
 
     def check_expired_timers
       if timer_expired?
         signal
       else
-        children.each { |child| child.check_expired_timers }
+        children.dup.each { |child| child.check_expired_timers }
       end
     end
 
@@ -376,6 +534,10 @@ module BPM::BPMN
       times << timer_expires_at if waiting? && timer_expires_at
       children.each { |child| child_time = child.next_timer_expires_at; times << child_time if child_time }
       times.min
+    end
+
+    def write_output(name, value)
+      parent_variables_for(name)[name] = value
     end
 
     def evaluate_condition(condition)
@@ -389,6 +551,7 @@ module BPM::BPMN
     # instances), matching Zeebe.
     def scope_variables
       base = parent ? parent.scope_variables : {}.with_indifferent_access
+      base.merge!(compensation_inputs) if compensation_inputs
       if multi_instance_instance
         # Derive engine locals even for restored instances. Keep them out
         # of the explicit inputs handed to forms and connectors.
@@ -437,6 +600,7 @@ module BPM::BPMN
     # Called by the child step executors when they have ended
     #
     def has_ended(child)
+      return advance_compensation if compensation_queue
       return advance_multi_instance(child) if multi_instance_body?
       # A multi-instance instance completes inward: it notifies its body and does
       # not take the activity's outgoing flows (the body owns those).
@@ -473,13 +637,35 @@ module BPM::BPMN
       waiting_tasks.select { |child| child.step.is_automated? }
     end
 
-    def tokens(active_tokens = [])
-      children.each do |child|
-        active_tokens = active_tokens + child.tokens_out
-        active_tokens = active_tokens - child.tokens_in if child.ended?
-        active_tokens = active_tokens + child.tokens(active_tokens)
+    # An OR join looks only at live tokens in its own scope, including
+    # branches of a synchronous fork that have not yet been visited.
+    def tokens
+      children.flat_map do |child|
+        (child.ended? ? [] : child.tokens_in) + child.pending_flows
+      end.uniq
+    end
+
+    def pending_flows = @pending_flows || []
+
+    def reconsider_joins
+      return if ended? || @checking_joins || !@inclusive_waiters
+
+      begin
+        @checking_joins = true
+        loop do
+          waiters = children.select { |c| c.wait_reason == "join" && c.step.is_a?(InclusiveGateway) }
+          @inclusive_waiters = waiters.any?
+          ready = waiters.find { |c| c.step.is_enabled?(c) }
+          break unless ready
+          ready.continue
+        end
+      ensure
+        @checking_joins = false
       end
-      active_tokens.uniq
+    end
+
+    def track_inclusive_join
+      @inclusive_waiters = true
     end
 
     def serialize(...)
@@ -495,6 +681,7 @@ module BPM::BPMN
         event_gateway_id: event_gateway_id,
         status: status,
         wait_reason: wait_reason,
+        uncaught_error_code: uncaught_error_code,
         started_at: started_at,
         ended_at: ended_at,
         variables: context.registry.codec.serialize(variables),
@@ -505,13 +692,24 @@ module BPM::BPMN
         error_names: error_names,
         escalation_names: escalation_names,
         timer_expires_at: timer_expires_at,
+        timer_occurrence: timer_occurrence,
+        compensation_inputs: compensation_inputs && context.registry.codec.serialize(compensation_inputs),
+        compensation_stack: compensation_stack && context.registry.codec.serialize(compensation_stack),
+        compensation_queue: compensation_queue && context.registry.codec.serialize(compensation_queue),
+        cancel_transaction: cancel_transaction,
+        resetting: resetting,
+        event_scope_id: event_scope_id,
+        trigger_index: trigger_index,
         condition: condition,
         multi_instance_instance: multi_instance_instance,
         multi_instance_index: multi_instance_index,
         remaining_instances: remaining_instances,
         multi_instance_items: multi_instance_items && context.registry.codec.serialize(multi_instance_items),
         children: children.map { |child| child.as_json },
-      }.transform_values(&:presence).compact
+      }.transform_values(&:presence).compact.tap do |snapshot|
+        # An empty queue means the final handler is still running.
+        snapshot[:compensation_queue] = [] if compensation_queue&.empty?
+      end
     end
 
     def inspect
@@ -565,11 +763,20 @@ module BPM::BPMN
         end
         # A local catch-all wins over a specific code on an enclosing scope.
         return catch_all if catch_all
+        scope.children.each do |watcher|
+          next unless watcher.event_scope_id && watcher.waiting?
+          definition = watcher.trigger_definition
+          next unless definition.is_a?(definition_type)
+          return watcher if definition.catch_all? || yield(definition) == code
+        end
         host = scope
       end
     end
 
     def map_input_variables
+      step.input_associations.each do |association|
+        local_variables[association.target.variable_name] = association.value(self)
+      end
       expression = step&.input_mappings_expression
       return unless expression
 
@@ -580,7 +787,7 @@ module BPM::BPMN
     end
 
     def propagate_variables
-      return unless parent
+      return unless parent && !trigger_index
 
       # The body owns only the collection. Its inner activities have
       # already evaluated their mappings once each.
@@ -596,6 +803,9 @@ module BPM::BPMN
         end
       end
 
+      step.output_associations.each do |association|
+        association.target.write(self, association.value(self))
+      end
       return unless step&.output_mappings_expression
 
       mapped = evaluate_expression(step.output_mappings_expression)

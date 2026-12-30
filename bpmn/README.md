@@ -25,6 +25,9 @@ through the builder passed to `BPM::BPMN::Engine.build`. Unsupported instruction
 compilation, including in runtime mode. See the repository README for supported features,
 limitations, diagnostics and the extension API.
 
+The [execution matrix](CONFORMANCE.md) describes the model reader, registered
+bindings, timer and correlation contracts, reference corpus and known gaps.
+
 ## Sources
 
 The runtime and tests derive from the [workflow-kit BPMN gem](https://github.com/ekzobrain/workflow-kit/tree/e8d104fbf88f14981cfc2468a152e31d5b0783ce/bpmn).

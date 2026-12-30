@@ -3,9 +3,9 @@
 require "test_helper"
 
 module BPM::BPMN
-  describe "unsupported conditional events" do
-    it "rejects a conditional start instead of turning it into an unconditional start" do
-      assert_raises(UnsupportedInstruction) { engine.compile(fixture_source("conditional_event_defintion_test.bpmn")) }
+  describe "conditional expression validation" do
+    it "rejects legacy JUEL syntax in the FEEL profile" do
+      assert_raises(BPM::FEEL::SourceError) { engine.compile(fixture_source("conditional_event_defintion_test.bpmn")) }
     end
   end
 

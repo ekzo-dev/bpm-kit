@@ -13,6 +13,8 @@ module BPM::BPMN
       freeze
     end
 
+    def read(source) = XML::Model.new(source)
+
     # Publication checks individual expression sources without filling shared
     # caches. Runtime loading still enforces the entire XML vocabulary.
     def compile(source, mode: :both)

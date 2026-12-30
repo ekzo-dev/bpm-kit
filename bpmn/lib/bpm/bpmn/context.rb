@@ -2,6 +2,9 @@
 
 module BPM::BPMN
   class Context
+    # Per-instance host callback for a separately persisted call activity.
+    # Return :interrupt if the caller left the call while handling the code.
+    attr_accessor :external_escalation_handler
     attr_reader :engine, :processes, :decisions, :executions, :bpmn_definitions, :decision_models
 
     def initialize(sources = [], engine: nil, processes: [])
@@ -42,17 +45,20 @@ module BPM::BPMN
       execution
     end
 
-    def start_with_message(message_name:, variables: {})
-      [].tap do |executions|
-        processes.map do |process|
-          process.start_events.map do |start_event|
-            start_event.message_event_definitions.map do |message_event_definition|
-              if message_name == message_event_definition.message_name
-                Execution.start(context: self, process: process, variables: variables, start_event_id: start_event.id).tap { |execution| executions.push execution }
-              end
-            end
-          end
+    def start_with_message(message_name:, variables: {}, process_id: nil)
+      matches = processes.flat_map do |process|
+        next [] unless process.is_executable && (!process_id || process.id == process_id)
+        receives = process.message_starters.select { |task| task.message.name == message_name }
+        events = process.event_starters.select do |event|
+          event.message_event_definitions.any? { |definition| definition.message_name == message_name }
         end
+        (receives + events).map { |entry| [process, entry] }
+      end
+      if matches.size > 1
+        raise ExecutionError, "Ambiguous start for message #{message_name.inspect}"
+      end
+      matches.map do |process, entry|
+        start(process_id: process.id, variables: variables, start_event_id: entry.id)
       end
     end
 

@@ -39,3 +39,26 @@ execution maintains a remaining count and skips unrelated boundary scans.
 These are in-process measurements on one machine. They exclude database I/O, queues,
 connectors, broker calls and application-level lookups. Small timing differences
 can vary between runs. Allocation counts describe Ruby object counts only.
+
+## BPMN execution changes, 2026-12-31
+
+A separate paired run used the same updated fixtures and the same FEEL and DMN
+packages in both processes. For the baseline, the `bpmn/lib` and `bpmn-zeebe/lib`
+directories from revision `b0a7124` were placed first on the Ruby load path.
+The comparison used Ruby 3.4.11 and five samples. The input XML for the first two
+rows was 10,826 bytes. The sample ran during local verification on a shared machine.
+
+| Operation | Baseline ms | Updated ms | Baseline objects | Updated objects |
+| --- | ---: | ---: | ---: | ---: |
+| Validate XML | 3.2195 | 3.0517 | 6,234 | 6,182 |
+| Compile runtime XML | 1.2375 | 1.2499 | 1,578 | 1,526 |
+| Restore a waiting instance | 0.0702 | 0.0737 | 160 | 160 |
+| Sequential loop, 16 items | 1.0170 | 1.0665 | 1,056 | 1,056 |
+| Sequential loop, 64 items | 3.4110 | 3.7370 | 3,648 | 3,648 |
+| Sequential loop, 256 items | 12.7420 | 13.5470 | 14,016 | 14,016 |
+
+The compiler reads each expanded attribute name once and allocates optional
+metadata collections on demand. The loop retains linear scaling on these inputs.
+Timings for restore and loop execution increased in this sample. The measurements
+do not establish a general throughput improvement. The earlier workflow-kit
+numbers used an older version of the fixture and are recorded separately above.
