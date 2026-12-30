@@ -521,7 +521,7 @@ A context that contains the key `"$feel"` itself is escaped as `{"$feel": "conte
 
 The behavior is verified against the test suite of [feel-scala](https://github.com/camunda/feel-scala) (Camunda), which is ported to `test/feel/interpreter` and `test/feel/builtin`. Only the cases specific to the JVM API (value mappers, Java beans, script engine) are not applicable.
 
-It is also checked against the [DMN TCK](https://github.com/dmn-tck/tck) (compliance levels 2 and 3, the decision models are translated to FEEL by a runner in `test/tck`): 3282 of the 3407 test cases pass. Most of the others need DMN features outside of FEEL (item definitions, typed decisions, decision services, imports, Java functions), a few differ from feel-scala on purpose (where feel-scala's tests define the behavior). See `test/tck/README.md` and `test/tck/expected_failures.txt`.
+The [DMN TCK](https://github.com/dmn-tck/tck) runner translates compliance level 2 and 3 models to FEEL. The default profile passes 3,282 of 3,407 cases. The diagnostic profile passes 3,213. Some cases require DMN features such as typed decisions, decision services and imports. See the [FEEL results](test/tck/README.md) and [comparison with the DMN engine](../dmn/test/tck/README.md#regression-checks-and-reports).
 
 ### Comments
 
@@ -544,7 +544,7 @@ tests run in a separate process.
 
 ```sh
 bundle exec rake test:feel test:interop
-bundle exec rake tck
+bundle exec rake tck:feel
 ```
 
 ## License

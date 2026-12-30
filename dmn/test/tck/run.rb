@@ -3,6 +3,7 @@
 require "fileutils"
 require_relative "suite"
 
+profile = BPM::TCK::Profile.fetch(ENV.fetch("TCK_PROFILE", "values"))
 accept = ARGV.delete("--accept")
 filter = ENV["FILTER"].presence
 version = ENV["DMN_VERSION"].presence
@@ -10,15 +11,16 @@ strict = ENV["STRICT"] == "1"
 abort "Unknown options #{ARGV.inspect}" unless ARGV.empty?
 abort "Refresh both full suites without filters or STRICT" if accept && (filter || version || strict)
 
-reports = File.expand_path(filter ? "../../tmp/filtered" : "../../tmp", __dir__)
+reports = profile.report_dir(File.expand_path("../../tmp", __dir__), filtered: filter)
 FileUtils.mkdir_p(reports)
 count = 0
 failed = false
 (version ? [version] : BPM::DMN::TCK::Suite::VERSIONS).each do |v|
-  suite = BPM::DMN::TCK::Suite.new(v, filter: filter)
+  suite = BPM::DMN::TCK::Suite.new(v, filter: filter, profile: profile)
   results = suite.run
   count += results.size
-  expected = File.join(__dir__, "baseline-#{v}.tsv")
+  base = profile.diagnostic? ? "diagnostic" : "baseline"
+  expected = File.join(__dir__, "#{base}-#{v}.tsv")
   report = File.join(reports, "tck-#{v}.tsv")
   File.open(report, "w") do |io|
     io.puts "file\tid\tstatus\treason\tdetails\tfeatures"
@@ -28,7 +30,7 @@ failed = false
     end
   end
 
-  puts "bpm-dmn #{v} TCK #{suite.revision[0, 12]} (#{results.size} cases)"
+  puts "bpm-dmn #{v} #{profile.name} TCK #{suite.revision[0, 12]} (#{results.size} cases)"
   groups = results.group_by { |result| result.file.split("/").first }
   groups.merge("total" => results).each do |name, rows|
     counts = rows.map(&:status).tally

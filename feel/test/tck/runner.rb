@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
-require "bpm/feel"
-require "nokogiri"
-require "bigdecimal"
+require_relative "../../../test/tck/profile"
 
 module BPM::FEEL
   #
@@ -64,7 +62,8 @@ module BPM::FEEL
     class Evaluator
       EXPRESSIONS = %w[literalExpression context invocation list relation functionDefinition conditional filter for some every decisionTable].freeze
 
-      def initialize(model, inputs)
+      def initialize(model, inputs, profile)
+        @profile = profile
         @model = model
         @inputs = inputs
         @values = {}
@@ -124,7 +123,7 @@ module BPM::FEEL
       end
 
       def evaluate(text, variables)
-        BPM::FEEL.compile(text).tree.compiled.call(RootScope.build(variables))
+        BPM::FEEL.compile(text).evaluate(variables, @profile.feel_options)
       end
 
       def expression_of(el)
@@ -280,126 +279,58 @@ module BPM::FEEL
       end
     end
 
+    extend BPM::TCK::Values
     module_function
 
-    # Runs the test cases in `root` (the TestCases directory of the TCK).
-    def run(root, filter: nil)
-      Dir[File.join(root, "compliance-level-{2,3}", "*")].select { |dir| File.directory?(dir) }.sort.flat_map do |dir|
-        next [] if filter && !dir.include?(filter)
+    def run(root, filter: nil, profile: BPM::TCK::Profile::VALUES)
+      Dir.glob("compliance-level-{2,3}/*/*-test-*.xml", base: root).sort.flat_map do |file|
+        next [] if filter && !file.include?(filter)
 
-        Dir[File.join(dir, "*-test-*.xml")].sort.flat_map { |file| run_file(root, dir, file) }
+        run_file(root, file, profile)
       end
     end
 
-    def run_file(root, dir, file)
-      folder = dir.delete_prefix("#{root}/")
-      name = File.basename(file, ".xml")
-      doc = Nokogiri::XML(File.read(file))
-      doc.remove_namespaces!
+    def run_file(root, file, profile)
+      path, cases = test_file(File.join(root, file))
       model = begin
-        Model.new(File.join(dir, doc.at_xpath("//modelName").text.strip))
-      rescue Unsupported, Errno::ENOENT => e
+        Model.new(path)
+      rescue Unsupported => e
         e
       end
 
-      doc.xpath("//testCase").map do |test_case|
-        status, details = run_test_case(model, test_case)
-        Result.new(folder, name, test_case["id"], status, details)
+      cases.map do |test_case|
+        status, details = run_test_case(model, test_case, profile)
+        Result.new(File.dirname(file), File.basename(file, ".xml"), test_case["id"], status, details)
       end
     end
 
-    def run_test_case(model, test_case)
+    def run_test_case(model, test_case, profile)
       return ["UNSUPPORTED", model.message] if model.is_a?(Exception)
       return ["UNSUPPORTED", "decision service invocation"] if test_case["invocableName"] || test_case["type"] == "decisionService"
 
-      inputs = test_case.xpath("inputNode").to_h { |node| [node["name"], parse_value(node)] }
-      evaluator = Evaluator.new(model, inputs)
+      evaluator = Evaluator.new(model, named(nodes(test_case, "inputNode")), profile)
+      results = nodes(test_case, "resultNode")
+      raise "No result nodes in #{test_case['id']}" if results.empty?
+
       status = "SUCCESS"
       details = []
-      test_case.xpath("resultNode").each do |node|
-        expected = parse_value(node.at_xpath("expected"))
-        error_result = node["errorResult"] == "true"
-        begin
-          decision = model.decision_by_name(node["name"])
-          raise Unsupported, "result node #{node["name"]}" unless decision
+      results.each do |node|
+        decision = model.decision_by_name(node["name"])
+        raise Unsupported, "result node #{node['name']}" unless decision
 
-          actual = evaluator.decision(decision)
-          next if (error_result && actual.nil?) || same?(expected, actual)
+        discrepancy = profile.compare(node) { evaluator.decision(decision) }
+        next unless discrepancy
 
-          status = "FAILURE" if status == "SUCCESS"
-          details << "#{node["name"]}: expected #{describe(expected)}, got #{describe(actual)}"
-        rescue Unsupported => e
-          status = "UNSUPPORTED"
-          details << e.message
-        rescue BPM::FEEL::SyntaxError => e
-          # the expressions of the TCK are valid: not an expected error
-          status = "ERROR" unless status == "UNSUPPORTED"
-          details << "#{node["name"]}: #{e.message[0, 200]}"
-        rescue StandardError, SystemStackError => e
-          next if error_result
-
-          status = "ERROR" unless status == "UNSUPPORTED"
-          details << "#{node["name"]}: #{e.class.name.split("::").last} #{e.message[0, 200]}"
-        end
+        status = "FAILURE" if status == "SUCCESS"
+        details << "#{node['name']}: #{discrepancy.last}"
+      rescue Unsupported => e
+        status = "UNSUPPORTED"
+        details << e.message
+      rescue BPM::FEEL::SyntaxError => e
+        status = "ERROR" unless status == "UNSUPPORTED"
+        details << "#{node['name']}: #{e.message[0, 200]}"
       end
       [status, details.join(" | ")]
-    end
-
-    # A value of a test case: a value, a list or a context (components).
-    def parse_value(el)
-      return nil if el.nil?
-
-      if (value = el.at_xpath("value"))
-        value["nil"] == "true" ? nil : scalar(value)
-      elsif (list = el.at_xpath("list"))
-        list["nil"] == "true" ? nil : list.xpath("item").map { |item| parse_value(item) }
-      elsif el.xpath("component").any?
-        el.xpath("component").to_h { |component| [component["name"], parse_value(component)] }
-      end
-    end
-
-    def scalar(value)
-      text = value.text.strip
-      case value["type"].to_s.sub(/\A.*:/, "")
-      when "decimal", "double", "integer", "long", "int"
-        number = BigDecimal(text)
-        number.frac.zero? ? number.to_i : number
-      when "boolean" then text == "true"
-      when "date" then BPM::FEEL.evaluate("date(#{text.inspect})") || text
-      when "dateTime" then BPM::FEEL.evaluate("date and time(#{text.inspect})") || text
-      when "time" then BPM::FEEL.evaluate("time(#{text.inspect})") || text
-      when "duration" then BPM::FEEL.evaluate("duration(#{text.inspect})") || text
-      else value.text
-      end
-    rescue ArgumentError
-      text
-    end
-
-    VALUES = Object.new.extend(Values)
-
-    # Compares as the TCK runners: numbers with a difference below 0.00000001.
-    def same?(expected, actual)
-      return actual.nil? if expected.nil?
-      return false if actual.nil?
-
-      case expected
-      when Array then actual.is_a?(Array) && actual.size == expected.size && expected.zip(actual).all? { |e, a| same?(e, a) }
-      when Hash
-        actual = actual.to_h.transform_keys(&:to_s) if actual.is_a?(Hash) || actual.is_a?(Scope)
-        actual.is_a?(Hash) && actual.keys.sort == expected.keys.sort && expected.all? { |k, v| same?(v, actual[k]) }
-      when Integer, BigDecimal
-        Numbers.number?(actual) && (Numbers.decimal(actual) - expected).abs < BigDecimal("0.00000001")
-      when true, false, String then actual == expected
-      else VALUES.feel_equal(expected, actual) == true
-      end
-    rescue StandardError
-      false
-    end
-
-    def describe(value)
-      Builtins::ConversionFormat.to_feel_string(value, nested: true)[0, 150]
-    rescue StandardError
-      value.inspect[0, 150]
     end
   end
 end

@@ -8,7 +8,7 @@ require_relative "tck/suite"
 class DmnTckTest < Minitest::Test
   TCK = BPM::DMN::TCK
 
-  def fixture(result, expression: "null", engine: BPM::DMN::Engine.new, input: "")
+  def fixture(result, expression: "null", engine: nil, input: "", profile: BPM::TCK::Profile::VALUES)
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "test.dmn"), <<~XML)
         <definitions xmlns="#{BPM::DMN::Compiler::MODEL}" name="Model" namespace="urn:test">
@@ -23,12 +23,12 @@ class DmnTckTest < Minitest::Test
       XML
       path = File.join(dir, "test.xml")
       File.write(path, <<~XML)
-        <testCases xmlns="#{TCK::Values::TEST}" xmlns:i="#{TCK::Values::XSI}" xmlns:s="#{TCK::Values::XSD}">
+        <testCases xmlns="#{BPM::TCK::Values::TEST}" xmlns:i="#{BPM::TCK::Values::XSI}" xmlns:s="#{BPM::TCK::Values::XSD}">
           <modelName>test.dmn</modelName>
           <testCase id="001">#{input}#{result}</testCase>
         </testCases>
       XML
-      TCK::Runner.new(engine).run_file(path).fetch(0)
+      TCK::Runner.new(engine, profile: profile).run_file(path).fetch(0)
     end
   end
 
@@ -76,16 +76,36 @@ class DmnTckTest < Minitest::Test
     assert_includes result.details, "Second"
   end
 
-  def test_error_result_needs_a_real_evaluation_error
+  def test_error_result_in_each_profile
     xml = '<resultNode name="Answer" errorResult="true"><expected><value i:nil="true"/></expected></resultNode>'
-    assert_equal "missing_error", fixture(xml).reason
+    diagnostic = BPM::TCK::Profile::DIAGNOSTIC
+    assert fixture(xml).success?
+    assert_equal "missing_error", fixture(xml, profile: diagnostic).reason
+    assert_equal "missing_error", fixture(xml, expression: "1").reason
+    assert_equal "missing_error", fixture(xml, expression: "false").reason
+    assert_equal "decision_lookup", fixture(xml.sub("Answer", "Missing")).reason
+    assert_equal "missing_error", fixture(xml.sub(/<expected>.*<\/expected>/, "")).reason
+    assert_equal "missing_error", fixture(xml.sub('="true"><expected>', '="1"><expected>'), profile: diagnostic).reason
     assert_equal "COMPILE_ERROR", fixture(xml, expression: "1 +").status
     engine = Object.new
     engine.define_singleton_method(:compile) { |source| BPM::DMN::Engine.new.compile(source) }
     engine.define_singleton_method(:decide) { |*| raise BPM::DMN::EvaluationError, "domain" }
     assert fixture(xml, engine: engine).success?
+    assert fixture(xml, engine: engine, profile: diagnostic).success?
+    assert_equal "evaluation_error", fixture(xml.sub('errorResult="true"', 'errorResult="false"'), engine: engine).reason
     engine.define_singleton_method(:decide) { |*| raise NoMethodError, "unexpected bug" }
     assert_raises(NoMethodError) { fixture(xml, engine: engine) }
+  end
+
+  def test_value_and_diagnostic_modes_are_isolated
+    xml = '<resultNode name="Answer"><expected><value i:nil="true"/></expected></resultNode>'
+    original = BPM::FEEL.config.strict
+    assert fixture(xml, expression: "10 + null").success?
+    diagnostic = BPM::TCK::Profile::DIAGNOSTIC
+    assert_equal "evaluation_error", fixture(xml, expression: "10 + null", profile: diagnostic).reason
+    assert fixture(xml, expression: "null", profile: diagnostic).success?
+    assert fixture(xml, expression: "10 + null").success?
+    assert_equal original, BPM::FEEL.config.strict
   end
 
   def test_input_context_lists_precision_and_temporal_values

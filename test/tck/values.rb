@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
-require "bpm/dmn"
+require "bpm/feel"
+require "nokogiri"
 require "bigdecimal"
 
-module BPM::DMN::TCK
+module BPM::TCK
   # Only the test envelope is interpreted here. No model expressions are
   # translated or evaluated by the test adapter.
   module Values
@@ -13,6 +14,23 @@ module BPM::DMN::TCK
     NS = { "t" => TEST }.freeze
     TEMPORAL = { "date" => "date", "dateTime" => "date and time", "time" => "time",
       "duration" => "duration" }.freeze
+
+    def test_file(path)
+      doc = Nokogiri::XML(File.binread(path)) { |options| options.strict.nonet }
+      raise "Unexpected test document #{path}" unless doc.at_xpath("/t:testCases", NS) && !doc.internal_subset
+
+      model = nodes(doc.root, "modelName").first&.text.to_s.strip
+      raise "Invalid model path #{model}" unless File.basename(model) == model && model.end_with?(".dmn")
+
+      cases = nodes(doc.root, "testCase")
+      raise "No cases in #{path}" if cases.empty?
+      ids = cases.map { |tc| tc["id"] }
+      if ids.any? { |id| id.to_s.strip.empty? } || ids.uniq.size != ids.size
+        raise "Missing or duplicate test IDs in #{path}"
+      end
+
+      [File.join(File.dirname(path), model), cases]
+    end
 
     def nodes(parent, name)
       parent.xpath("./t:#{name}", NS)
@@ -73,7 +91,10 @@ module BPM::DMN::TCK
           expected.zip(actual).all? { |a, b| same?(a, b) }
       when Hash
         actual = actual.to_h if actual.is_a?(BPM::FEEL::Scope)
-        actual.is_a?(Hash) && expected.size == actual.size &&
+        return false unless actual.is_a?(Hash) && expected.size == actual.size
+
+        actual = actual.transform_keys(&:to_s) unless actual.keys.all?(String)
+        expected.size == actual.size &&
           expected.all? { |k, v| actual.key?(k) && same?(v, actual[k]) }
       else expected == actual
       end

@@ -1,28 +1,43 @@
-# DMN TCK
+# DMN TCK for FEEL
 
-The test cases of the [DMN TCK](https://github.com/dmn-tck/tck) (compliance
-levels 2 and 3), run with FEEL:
+Run the [DMN TCK](https://github.com/dmn-tck/tck) compliance levels 2 and 3
+from the repository root with the development bundle installed.
 
-```bash
-bundle exec rake tck                     # all the test cases
-bundle exec rake tck FILTER=0072-feel-in # the test cases of some folders
+```sh
+bundle exec rake tck:feel
+FILTER=0072-feel-in bundle exec rake tck:feel
+TCK_PROFILE=diagnostic bundle exec rake tck:feel
+STRICT=1 FILTER=0105-feel-math bundle exec rake tck:feel
+bundle exec rake tck:compare
 ```
 
-`cases/` holds the models (`.dmn`) and test cases (`*-test-*.xml`) of the TCK
-at the revision in `cases/REVISION` (Apache License 2.0, `cases/LICENSE`).
+`cases/` holds the models (`.dmn`) and test cases (`*-test-*.xml`) at the
+revision in `cases/REVISION` (Apache License 2.0, `cases/LICENSE`).
 
-The runner (`runner.rb`) translates the boxed expressions of the models into
-FEEL (contexts, invocations, lists, relations, function definitions, the
-conditionals, filters and iterations of DMN 1.5, decision tables with all the
-hit policies) and evaluates them with FEEL. BKMs become FEEL functions. As a
-DMN engine does, it escapes the names of the model that contain spaces (e.g.
-`Full Name`) with backticks. Numbers are compared as the TCK runners do: with
-a difference below 0.00000001.
+The [translator](runner.rb) converts boxed expressions to FEEL text. It covers
+contexts, invocations, lists, relations, function definitions, conditionals,
+filters, iterations and decision tables with all hit policies. BKMs become
+FEEL functions. Model names containing spaces, such as `Full Name`, are
+escaped with backticks. The translator has no dependency on the DMN engine.
+Its limitations include decision services, imports, external Java functions
+and coercion to declared DMN types.
 
-`expected_failures.txt` lists the test cases that are expected to fail, with
-the reason. `rake tck` fails if another test case fails (a regression) or if a
-listed one passes (review any baseline change before updating it). The
-results of the last run are in `feel/tmp/tck_results.tsv`.
+Both runners use the same [scoring profiles](../../../dmn/test/tck/README.md#shared-scoring-profiles)
+and compare numbers with a tolerance below 0.00000001. The default profile
+checks values. The diagnostic profile enables strict evaluation and requires
+a domain exception for a result marked `errorResult="true"`.
 
-Not supported by the runner: decision services, imports, Java functions,
-and the typing of DMN (coercion to the type of a decision or input).
+| Profile | Pass / total | Expected failures | Report |
+| --- | ---: | --- | --- |
+| values | 3,282 / 3,407 | [expected_failures.txt](expected_failures.txt) | `feel/tmp/tck_results.tsv` |
+| diagnostic | 3,213 / 3,407 | [diagnostic_failures.txt](diagnostic_failures.txt) | `feel/tmp/diagnostic/tck_results.tsv` |
+
+A new failure, a changed status, a missing listed case or an unexpected pass
+fails the check. `STRICT=1` also fails on known gaps in either profile.
+`FILTER` matches a substring of the relative test XML path. Filtered reports
+use a separate `filtered/` subdirectory. Empty selections fail.
+
+After reviewing changes, use `bundle exec ruby feel/test/tck/run.rb --accept`
+to refresh the full baseline for the selected `TCK_PROFILE`. Review the diff.
+Use `rake tck:compare` to [compare results by file and ID](../../../dmn/test/tck/README.md#regression-checks-and-reports)
+against DMN 1.5 in the same profile.

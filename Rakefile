@@ -24,7 +24,17 @@ namespace :tck do
   desc "Check the FEEL interpreter against the translated TCK cases"
   task :feel do
     puts "bpm-feel (translated expressions)"
-    ruby "feel/test/tck/run.rb", *[ENV["FILTER"]].compact
+    ruby "feel/test/tck/run.rb"
+  end
+
+  desc "Compare FEEL and DMN 1.5 results by test file and case ID"
+  task :compare do
+    if ENV["FILTER"] || (ENV["DMN_VERSION"] && ENV["DMN_VERSION"] != "1.5")
+      abort "Comparison requires unfiltered FEEL and DMN 1.5 runs"
+    end
+    ruby "feel/test/tck/run.rb"
+    sh({ "DMN_VERSION" => "1.5" }, RbConfig.ruby, "dmn/test/tck/run.rb")
+    ruby "test/tck/compare.rb"
   end
 
   desc "Compile and execute the official XML models with bpm-dmn"

@@ -7,12 +7,13 @@ module BPM::DMN::TCK
     VERSIONS = %w[1.3 1.5].freeze
     SHARED = File.expand_path("../../../feel/test/tck/cases", __dir__)
 
-    def initialize(version, filter: nil)
+    def initialize(version, filter: nil, profile: BPM::TCK::Profile::VALUES)
       raise ArgumentError, "Unknown DMN version #{version}" unless VERSIONS.include?(version)
 
       @root = File.join(__dir__, "cases-#{version}")
       @version = version
       @filter = filter
+      @profile = profile
     end
 
     def revision = File.read(File.join(@root, "REVISION")).strip
@@ -33,7 +34,7 @@ module BPM::DMN::TCK
     end
 
     def run
-      runner = Runner.new
+      runner = Runner.new(profile: @profile)
       fixtures.flat_map do |file, path|
         next [] unless file.end_with?(".xml") && selected?(file)
 

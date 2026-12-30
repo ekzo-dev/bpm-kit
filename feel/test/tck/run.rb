@@ -1,49 +1,65 @@
 # frozen_string_literal: true
 
-# Runs the DMN TCK test cases (see README.md) and compares the failures with
-# expected_failures.txt: fails if a test case fails that isn't listed there (a
-# regression), or if a listed one passes (to be removed from the list).
-#
-#   ruby -Ilib test/tck/run.rb [--accept] [filter]
-#
-# --accept rewrites expected_failures.txt with the current failures.
+# Compare translated FEEL cases to the selected profile's known failures.
+# Refresh the full profile with --accept only after checking the differences.
 
+require "fileutils"
 require_relative "runner"
 
 root = File.expand_path("cases", __dir__)
-expected_file = File.expand_path("expected_failures.txt", __dir__)
+profile = BPM::TCK::Profile.fetch(ENV.fetch("TCK_PROFILE", "values"))
+baseline = profile.diagnostic? ? "diagnostic_failures.txt" : "expected_failures.txt"
+expected_file = File.expand_path(baseline, __dir__)
+strict = ENV["STRICT"] == "1"
 accept = ARGV.delete("--accept")
-filter = ARGV.first
+filter = ARGV.shift || ENV["FILTER"]
+abort "Unknown options #{ARGV.inspect}" unless ARGV.empty?
+abort "Refresh a full suite without filters or STRICT" if accept && (filter || strict)
 
 started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-results = BPM::FEEL::TCK.run(root, filter: filter)
+results = BPM::FEEL::TCK.run(root, filter: filter, profile: profile)
+abort "No FEEL TCK cases matched" if results.empty?
 elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
 
-report = File.expand_path("../../tmp/tck_results.tsv", __dir__)
-Dir.mkdir(File.dirname(report)) unless Dir.exist?(File.dirname(report))
-File.write(report, results.map { |r| [r.folder, r.file, r.id, r.status, r.details].join("\t").gsub("\n", " ") }.join("\n") + "\n")
+reports = profile.report_dir(File.expand_path("../../tmp", __dir__), filtered: filter)
+FileUtils.mkdir_p(reports)
+report = File.join(reports, "tck_results.tsv")
+File.open(report, "w") do |io|
+  results.each do |r|
+    io.puts [r.folder, r.file, r.id, r.status, r.details.gsub(/[\r\n\t]/, " ")].join("\t")
+  end
+end
 
 counts = results.map(&:status).tally
-puts format("DMN TCK (revision %s): %d test cases in %.1fs - %s",
+puts format("DMN TCK #{profile.name} (revision %s): %d test cases in %.1fs - %s",
   File.read(File.join(root, "REVISION")).strip[0, 12], results.size, elapsed,
   %w[SUCCESS FAILURE ERROR UNSUPPORTED].map { |status| "#{counts.fetch(status, 0)} #{status.downcase}" }.join(", "))
 puts "Report: #{report}"
 
 failing = results.reject { |result| result.status == "SUCCESS" }
 if accept
-  abort "--accept needs a run of all the test cases (no filter)" if filter
-  File.write(expected_file, <<~HEADER + failing.map { |r| "#{r.key}  # #{r.status}: #{r.details.gsub(/\s+/, " ")[0, 160]}" }.join("\n") + "\n")
-    # The DMN TCK test cases that are expected to fail (see README.md), with
-    # the reason. Regenerate with: rake tck:accept
+  File.write(expected_file, <<~HEADER + failing.map { |r| "#{r.key}  # #{r.status}: #{r.details.gsub(/\s+/, " ")[0, 160].rstrip}" }.join("\n") + "\n")
+    # Known FEEL TCK failures for the #{profile.name} profile. See README.md.
   HEADER
   puts "#{expected_file}: #{failing.size} expected failures"
   exit
 end
 
-expected = File.readlines(expected_file).reject { |line| line.start_with?("#") }.map { |line| line.split("  # ").first.strip }.reject(&:empty?).to_set
-regressions = failing.reject { |result| expected.include?(result.key) }
-fixed = results.select { |result| result.status == "SUCCESS" && expected.include?(result.key) }
+expected = {}
+File.foreach(expected_file) do |line|
+  next if line.start_with?("#") || line.strip.empty?
 
-regressions.each { |r| puts "REGRESSION #{r.key}: #{r.status} #{r.details}" }
-fixed.each { |r| puts "FIXED      #{r.key} (remove it from expected_failures.txt: rake tck:accept)" }
-exit(regressions.empty? && fixed.empty? ? 0 : 1)
+  key, details = line.chomp.split("  # ", 2)
+  next if filter && !"#{key.split("#").first}.xml".include?(filter)
+
+  raise "Duplicate FEEL baseline entry #{key}" if expected.key?(key)
+  expected[key] = details.split(":", 2).first
+end
+changes = results.filter_map do |result|
+  previous = expected.delete(result.key) || "SUCCESS"
+  next if previous == result.status
+  "#{result.key}: #{previous} -> #{result.status} #{result.details}".strip
+end
+changes.concat(expected.keys.map { |key| "#{key}: MISSING" })
+changes.each { |change| warn change }
+abort "FEEL TCK results differ from the baseline or fail the strict check" if changes.any? || (strict && failing.any?)
