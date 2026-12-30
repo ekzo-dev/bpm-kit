@@ -135,9 +135,8 @@ module BPM::FEEL
         when "some", "every" then ["#{type(node)} #{iterations(node)} satisfies #{expression(fetch(node, :satisfies))}", EXPRESSION]
         when "function definition" then [function_definition(node), EXPRESSION]
         when "range" then [range_value(node), PRIMARY]
-        # `(!= 10)` (the others are ranges, e.g. `(< 10)`)
-        when "unary comparison"
-          raise invalid(node, "not allowed as an expression here") unless fetch(node, :operator, String) == "!="
+        when "unary range", "unary comparison"
+          raise invalid(node, "not allowed as an expression here") unless %w[= !=].include?(fetch(node, :operator, String))
 
           ["(#{unary_comparison(node)})", PRIMARY]
         when "unary tests", "not", "any"

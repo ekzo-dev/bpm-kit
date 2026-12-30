@@ -26,6 +26,8 @@ module BPM::FEEL
     end
 
     describe "A is defined() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return true if the value is present" do
         _(evaluate("is defined(1)")).must_equal true
 
@@ -56,6 +58,8 @@ module BPM::FEEL
     end
 
     describe "A get or else(value: Any, default: Any) function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return the value if not null" do
         _(evaluate("get or else(3, 1)")).must_equal 3
 
@@ -80,6 +84,8 @@ module BPM::FEEL
     end
 
     describe "A assert(value: Any, condition: Any) function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return the value if the condition evaluated to true" do
         _(evaluate("assert(x, x > 3)", x: 4)).must_equal 4
 
@@ -104,6 +110,8 @@ module BPM::FEEL
     end
 
     describe "A assert(value: Any, condition: Any, cause: String) function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return the value if the condition evaluated to true" do
         _(evaluate('assert(x, x > 3, "The condition is not true")', x: 4)).must_equal 4
 

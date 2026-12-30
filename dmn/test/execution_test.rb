@@ -57,6 +57,99 @@ class DmnExecutionTest < Minitest::Test
     assert_raises(DMN::InvalidDefinition) { @engine.compile(xml.sub(">Price<", ">Order<")) }
   end
 
+  def test_failed_result_conversion_returns_null_only_in_lenient_mode
+    list = decision(<<~XML)
+      <variable name="Answer" typeRef="string"/>
+      <literalExpression typeRef="string"><text>items</text></literalExpression>
+    XML
+    xml = document(list)
+    model = DMN::Engine.new(strict: false).compile(xml)
+    assert_equal({ "Answer" => "x" }, model.evaluate("answer", variables: { items: ["x"] }))
+    [[], %w[x y]].each do |items|
+      assert_equal({ "Answer" => nil }, model.evaluate("answer", variables: { items: items }))
+      assert_raises(DMN::TypeMismatch) { @engine.compile(xml).evaluate("answer", variables: { items: items }) }
+    end
+    assert_raises(BPM::FEEL::EvaluationError) { @engine.compile(xml).evaluate("answer") }
+  end
+
+  def test_result_conversion_inherits_feel_strictness_unless_overridden
+    previous = BPM::FEEL.config.strict
+    xml = document(decision('<literalExpression typeRef="string"><text>[1,2]</text></literalExpression>'))
+    inherited = DMN::Engine.new.compile(xml)
+    lenient = DMN::Engine.new(strict: false).compile(xml)
+    BPM::FEEL.config.strict = false
+    assert_nil inherited.evaluate("answer")
+    BPM::FEEL.config.strict = true
+    assert_raises(DMN::TypeMismatch) { inherited.evaluate("answer") }
+    assert_nil lenient.evaluate("answer")
+  ensure
+    BPM::FEEL.config.strict = previous
+  end
+
+  def test_incomplete_decision_context_does_not_weaken_input_or_domain_validation
+    xml = document(<<~XML)
+      <itemDefinition name="Record">
+        <itemComponent name="a"><typeRef>number</typeRef></itemComponent>
+        <itemComponent name="b"><typeRef>number</typeRef></itemComponent>
+      </itemDefinition>
+      <inputData id="source" name="source"><variable name="source" typeRef="Record"/></inputData>
+      #{decision(<<~BODY)}
+        <variable name="Answer" typeRef="Record"/>
+        <informationRequirement><requiredInput href="#source"/></informationRequirement>
+        #{literal("{a: source.a}")}
+      BODY
+    XML
+    engine = DMN::Engine.new(strict: false)
+    model = engine.compile(xml)
+    input = { source: { a: 2, b: 3 } }
+    assert_equal({ "Answer" => nil }, model.evaluate("answer", variables: input))
+    assert_raises(DMN::TypeMismatch) { @engine.compile(xml).evaluate("answer", variables: input) }
+    assert_raises(DMN::TypeMismatch) { model.evaluate("answer", variables: { source: { a: 2 } }) }
+
+    bounded = document(<<~XML)
+      <itemDefinition name="Small">
+        <typeRef>number</typeRef><allowedValues><text>[0..5]</text></allowedValues>
+      </itemDefinition>
+      #{decision('<variable name="Answer" typeRef="Small"/>' + literal("9"))}
+    XML
+    assert_raises(DMN::EvaluationError) { engine.compile(bounded).evaluate("answer") }
+  end
+
+  def test_multi_word_names_are_resolved_from_model_declarations_at_compile_time
+    xml = document(<<~XML)
+      <inputData id="source" name="unit price"/>
+      #{decision(<<~BODY)}
+        <informationRequirement><requiredInput href="#source"/></informationRequirement>
+        #{literal('[unit price, `unit price`, "unit price"]')}
+      BODY
+    XML
+    model = @engine.compile(xml)
+    assert_equal [5, 5, "unit price"], model.evaluate("answer", variables: { "unit price" => 5 })
+    data = { "unit" => 2, "price" => 3, "unit price" => 11 }
+    assert_equal [11, 11, "unit price"], model.evaluate("answer", variables: data)
+    assert_raises(DMN::SyntaxError) { @engine.compile(document(decision(literal("unit price")))) }
+  end
+
+  def test_compiled_expression_retains_the_model_edition
+    xml = document(decision(literal("1")))
+    { "20191111" => "1.3", "20211108" => "1.4", "20230324" => "1.5", "20240513" => "1.6" }.each do |date, version|
+      model = @engine.compile(xml.sub("20230324", date))
+      assert_equal version, model.decisions.first.literal_expression.version
+    end
+  end
+
+  def test_null_range_boundaries_follow_the_model_namespace
+    xml = document(decision(literal("(&lt; 10) = (limit..10)")))
+    earlier = @engine.compile(xml.sub(MODEL, DMN::Compiler::MODEL))
+    later = @engine.compile(xml)
+    assert_equal true, earlier.evaluate("answer", variables: { limit: nil })
+    assert_equal false, later.evaluate("answer", variables: { limit: nil })
+    assert_equal true, earlier.evaluate("answer", variables: { limit: nil })
+    assert_nil BPM::FEEL.evaluate("(null..10)")
+    assert_nil BPM::FEEL.evaluate("[null..10]", version: "1.3")
+    assert_nil BPM::FEEL.evaluate("(null..null)", version: "1.3")
+  end
+
   def test_instance_of_uses_the_current_model_even_for_cached_trees_and_nested_scopes
     xml = document(<<~XML)
       <itemDefinition name="Small">

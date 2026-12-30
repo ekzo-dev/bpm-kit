@@ -123,27 +123,19 @@ module BPM::FEEL
     end
 
     describe "Camunda extensions" do
-      it "should be enabled by default" do
-        _(evaluate('is blank("")')).must_equal true
-        _(evaluate("uuid()")).must_match(/\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/)
-      end
-
-      it "should be disabled with config.camunda_extensions = false" do
+      it "requires an explicit registration even when the file is loaded" do
         expression = BPM::FEEL.compile('is blank("")')
-        BPM::FEEL.config.camunda_extensions = false
-        Builtins::CAMUNDA_EXTENSIONS.each do |name|
-          _(LiteralExpression.builtin_functions).wont_include name
-        end
+        _(BPM::FEEL.config.extensions).must_be_empty
+        _(expression.evaluate).must_be_nil
+        BPM::FEEL.config.use(Extensions::Camunda)
+        _(expression.evaluate).must_equal true
+        _(evaluate("uuid()")).must_match(/\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/)
+        BPM::FEEL.config.extensions = []
         _(expression.evaluate).must_be_nil
         _(evaluate('string length("ab")')).must_equal 2
         _(evaluate('is(1, 1)')).must_equal true
-
         BPM::FEEL.config.strict = true
         _ { evaluate("uuid()") }.must_raise EvaluationError
-      end
-
-      it "should list only existing functions" do
-        _(Builtins::CAMUNDA_EXTENSIONS - LiteralExpression.all_builtin_functions.keys).must_be_empty
       end
     end
   end

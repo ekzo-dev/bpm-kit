@@ -11,6 +11,7 @@ module BPM::FEEL
     end
 
     it "should be the proleptic Gregorian calendar" do
+      BPM::FEEL.config.use(Extensions::Camunda)
       _(evaluate('date("1582-10-10")')).must_equal Date.new(1582, 10, 10, Date::GREGORIAN)
       _(evaluate('date("1500-02-29")')).must_be_nil
       _(evaluate("date(1500, 2, 29)")).must_be_nil

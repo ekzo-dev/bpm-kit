@@ -16,15 +16,15 @@ bundle exec rake tck
 
 The [FEEL translator](../../../feel/test/tck/README.md) and DMN engine share
 [test value decoding](../../../test/tck/values.rb) and [scoring](../../../test/tck/profile.rb).
-Each runner sets FEEL options locally. These options leave application defaults
-and DMN input and output type validation unchanged.
+Each runner sets FEEL options locally. Input validation, table policies and
+allowed values apply in both profiles. The DMN engine also applies the
+[selected diagnostic policy](../../README.md#conformance) to result conversions.
 
 * `TCK_PROFILE=values` (default) evaluates with strict FEEL diagnostics disabled.
   A result flagged `errorResult="true"` with an explicit expected null accepts
   either a returned null or a domain evaluation exception.
 * `TCK_PROFILE=diagnostic` enables strict FEEL evaluation, including null
   argument checks. A flagged result requires a domain evaluation exception.
-  The DMN baselines preserve the earlier strict results case by case.
 * Both profiles reject a non-null return for a flagged result. If the expected
   element is absent, only a flagged result with a domain exception can pass.
   An ordinary expected null requires a returned null. A lookup failure, syntax
@@ -66,12 +66,13 @@ test and does not guarantee byte-for-byte identical fixtures.
 
 | Profile | Both pass | Only FEEL passes | Only DMN passes among shared IDs | Neither passes | Additional DMN cases passing |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| values | 3,282 | 0 | 81 | 44 | 32 / 32 |
-| diagnostic | 3,213 | 0 | 81 | 113 | 32 / 32 |
+| values | 3,306 | 0 | 83 | 18 | 32 / 32 |
+| diagnostic | 3,244 | 0 | 81 | 82 | 32 / 32 |
 
-The 69 extra passes in DMN 1.5 under `values` include 35 cases where strict
-execution raised an unexpected evaluation error and 34 where a returned null
-matched the expected null without an exception. For 1.3 the counts are 35 and 22.
+The 64 cases that pass only in the values profile for DMN 1.5 include
+34 where strict execution raises an unexpected evaluation error and 30
+where a returned null matches the expected null without an exception.
+For DMN 1.3 the corresponding counts are 32 and 20.
 
 ## Results
 
@@ -83,16 +84,16 @@ The two editions share many cases and their counts should be read independently.
 | XML | TCK folder | Cases | Pass | Fail | Compile error | Unsupported |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 1.3 | Level 2 | 116 | 116 | 0 | 0 | 0 |
-| 1.3 | Level 3 | 2,887 | 2,843 | 26 | 0 | 18 |
-| 1.3 | Total | 3,003 | 2,959 | 26 | 0 | 18 |
+| 1.3 | Level 3 | 2,887 | 2,869 | 0 | 0 | 18 |
+| 1.3 | Total | 3,003 | 2,985 | 0 | 0 | 18 |
 | 1.5 | Level 2 | 116 | 116 | 0 | 0 | 0 |
-| 1.5 | Level 3 | 3,323 | 3,279 | 26 | 0 | 18 |
-| 1.5 | Total | 3,439 | 3,395 | 26 | 0 | 18 |
+| 1.5 | Level 3 | 3,323 | 3,305 | 0 | 0 | 18 |
+| 1.5 | Total | 3,439 | 3,421 | 0 | 0 | 18 |
 
-122 of 126 test files for 1.3 and 164 of 172 for 1.5 pass in full. Large
+125 of 126 test files for 1.3 and 171 of 172 for 1.5 pass in full. Large
 literal-expression suites have a disproportionate effect on the overall case
 count. For example, the 1.5 arithmetic file alone has 1,087 cases.
-The diagnostic profile passes 2,902 of 3,003 cases for 1.3 and 3,326 of 3,439
+The diagnostic profile passes 2,933 of 3,003 cases for 1.3 and 3,357 of 3,439
 for 1.5.
 
 ### Coverage of decision models
@@ -104,16 +105,16 @@ that the case never evaluates. A dash means the corpus has no such primary model
 | Model contains | Passing / total 1.3 | Passing / total 1.5 |
 | --- | ---: | ---: |
 | Decision table | 102 / 102 | 102 / 102 |
-| Required decision | 109 / 109 | 178 / 179 |
-| Input data | 688 / 704 | 391 / 392 |
-| Item definition | 754 / 754 | 802 / 804 |
+| Required decision | 109 / 109 | 179 / 179 |
+| Input data | 704 / 704 | 392 / 392 |
+| Item definition | 754 / 754 | 804 / 804 |
 | Output values | 46 / 46 | 46 / 46 |
 | Default output entry | 19 / 19 | 19 / 19 |
-| Business knowledge model | 87 / 87 | 104 / 106 |
-| Context | 139 / 157 | 237 / 258 |
-| Decision service | 91 / 91 | 107 / 109 |
+| Business knowledge model | 87 / 87 | 106 / 106 |
+| Context | 139 / 157 | 240 / 258 |
+| Decision service | 91 / 91 | 109 / 109 |
 | Import | 3 / 3 | 57 / 57 |
-| Invocation | 47 / 47 | 60 / 62 |
+| Invocation | 47 / 47 | 62 / 62 |
 | Function definition | 22 / 40 | 22 / 40 |
 | List | 19 / 19 | 21 / 21 |
 | Relation | 4 / 4 | 4 / 4 |
@@ -125,20 +126,12 @@ that the case never evaluates. A dash means the corpus has no such primary model
 
 ### Remaining differences
 
-Both editions have 44 nonpassing cases under `values`. In 1.5 they break down
-as follows.
-
-| Count | Models | Cause |
-| ---: | --- | --- |
-| 18 | `0068`, `0069` | FEEL filters and indexing on scalar values |
-| 18 | `0076` | The compiler rejects external Java function execution |
-| 3 | `0068` | Equality of times, date-times and ranges |
-| 3 | `0050`, `1145`, `1146` | Invalid calls to `abs`, `context` and `context put` return non-null values |
-| 2 | `0082/decision_context_03`, `1157/002_a` | DMN rejects a missing context field and a two-element list supplied for a scalar where the TCK expects null |
-
-The 1.3 suite has the same 18 scalar and 18 Java cases, seven equality
-differences and one invalid `abs` call. Java accounts for every unsupported
-case in both editions.
+The 18 cases of `0076-feel-external-java` account for all unsupported
+cases in each edition. The compiler rejects external Java execution.
+All other cases pass under `values`. The diagnostic profile additionally
+reports differences in error signaling for arithmetic, null arguments,
+boolean operations, property lookup and type conversions. The detailed
+results remain in the profile-specific reports.
 
 ## Model execution
 

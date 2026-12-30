@@ -3,8 +3,8 @@
 module BPM::FEEL
   #
   # A thread-safe LRU cache of compiled (parsed) expressions, keyed by their
-  # text. Parsing is the most expensive step of an evaluation, while the parsed
-  # tree doesn't depend on the variables, so it can be reused for any context.
+  # text and DMN version. Parsing is the most expensive step of an evaluation.
+  # The tree is independent of the variables and can be reused for any context.
   #
   class ExpressionCache
     def initialize(max_size)
@@ -23,8 +23,14 @@ module BPM::FEEL
     end
 
     # Returns the cached value for the key, or stores the block's result.
-    def fetch(key)
+    def fetch(key, version: DEFAULT_VERSION)
       return yield if @max_size.nil? || @max_size <= 0
+
+      # Hash freezes bare String keys. Protect nested strings too while
+      # keeping the default version's hot path allocation-free.
+      unless version == DEFAULT_VERSION
+        key = [version.frozen? ? version : version.dup.freeze, key.frozen? ? key : key.dup.freeze]
+      end
 
       @mutex.synchronize do
         if @entries.key?(key)

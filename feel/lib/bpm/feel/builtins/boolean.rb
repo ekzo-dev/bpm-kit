@@ -39,7 +39,7 @@ module BPM::FEEL
       end
 
       def same_range?(left, right)
-        right.is_a?(BPM::FEEL::Range) && same?(left.start, right.start) && same?(left.end, right.end) &&
+        right.instance_of?(left.class) && same?(left.start, right.start) && same?(left.end, right.end) &&
           left.start_included == right.start_included && left.end_included == right.end_included
       end
 
@@ -62,20 +62,6 @@ module BPM::FEEL
       },
       "is": ->(value1, value2) {
         Sameness.same?(value1, value2)
-      },
-      "is defined": ->(value) {
-        !value.nil?
-      },
-      "get or else": ->(value, default) {
-        value.nil? ? default : value
-      },
-      # Returns the value if the condition is true. Otherwise, the evaluation
-      # fails: in strict mode an EvaluationError is raised, otherwise the
-      # result is null.
-      "assert": ->(value, condition, cause = nil) {
-        return value if condition == true
-
-        Diagnostics.report(nil, :assertion) { cause.is_a?(String) ? cause : "The condition is not fulfilled" }
       },
     }.freeze
   end

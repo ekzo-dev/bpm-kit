@@ -162,8 +162,8 @@ module BPM::FEEL
           .must_equal({ "x" => 1, "a" => { "b" => { "c" => { "d" => 2 } } } })
       end
 
-      it "override nested context entry if existing value is not a context" do
-        _(evaluate(' context put({x:1, y:2}, ["y", "z"], 2) ')).must_equal({ "x" => 1, "y" => { "z" => 2 } })
+      it "rejects a path through an existing scalar" do
+        _(evaluate('context put({x:1, y:2}, ["y", "z"], 2)')).must_be_nil
       end
 
       it "be invoked with named parameters (keys)" do
@@ -184,6 +184,8 @@ module BPM::FEEL
     end
 
     describe "A put function (deprecated)" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "behave as the context put function" do
         _(evaluate(' put({}, "x", 1) = context put({}, "x", 1) ')).must_equal true
         _(evaluate(' put({x:1}, "y", 2) = context put({x:1}, "y", 2) ')).must_equal true
@@ -256,6 +258,8 @@ module BPM::FEEL
     end
 
     describe "A put all function (deprecated)" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "behave as the context merge function" do
         _(evaluate(" put all({}) = context merge({}) ")).must_equal true
         _(evaluate(" put all({x:1}) = context merge({x:1}) ")).must_equal true
@@ -304,8 +308,9 @@ module BPM::FEEL
         FEEL
       end
 
-      it "override entries in order" do
-        _(evaluate(' context([{"key":"a", "value":1}, {"key":"a", "value":3}, {"key":"a", "value":2}]) ')).must_equal({ "a" => 2 })
+      it "rejects duplicate keys" do
+        text = 'context([{"key":"a", "value":1}, {"key":"a", "value":3}, {"key":"a", "value":2}])'
+        _(evaluate(text)).must_be_nil
       end
 
       it "be the reverse operation to `get entries()`" do

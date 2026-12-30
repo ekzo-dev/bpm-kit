@@ -60,8 +60,8 @@ compliance-level-3/0038-dt-on-bkm-explicit-params/0038-dt-on-bkm-explicit-params
 compliance-level-3/0039-dt-list-semantics/0039-dt-list-semantics-test-01.xml	PASS		_a217c840-6ead-4cb7-a3e1-ad9df9c0c584,_07726176-a1a0-4e9e-9de2-16dba51556e2
 compliance-level-3/0040-singlenestedcontext/0040-singlenestedcontext-test-01.xml	PASS		001,002,003
 compliance-level-3/0041-multiple-nestedcontext/0041-multiple-nestedcontext-test-01.xml	PASS		001,002,003
-compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01.xml	PASS		001,002,003,004,005,006,008,009,010,011,011_a,012,012_a,013,014,015
-compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01.xml	FAIL	missing_error	007
+compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01.xml	PASS		001,002,003,004,005,006,007,008,009,010,011,011_a,012,012_a,013,014
+compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01.xml	PASS		015
 compliance-level-3/0051-feel-sqrt-function/0051-feel-sqrt-function-test-01.xml	PASS		001,003,004,005,006,007,008,009,010,011,012,013,014,015
 compliance-level-3/0051-feel-sqrt-function/0051-feel-sqrt-function-test-01.xml	FAIL	missing_error	002
 compliance-level-3/0052-feel-exp-function/0052-feel-exp-function-test-01.xml	PASS		001,002,003,004,005,006,007,008,009,010,011,012,013,014,015
@@ -94,16 +94,15 @@ compliance-level-3/0065-feel-disjunction/0065-feel-disjunction-test-01.xml	FAIL	
 compliance-level-3/0066-feel-negation/0066-feel-negation-test-01.xml	PASS		001,002,003_a,003_b,003_c,003_d
 compliance-level-3/0067-feel-split-function/0067-feel-split-function-test-01.xml	PASS		001,001_a,004,005,006,007,008,008_a,008_b
 compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		null_001,null_002,boolean_001,boolean_002,boolean_003,boolean_004,boolean_005,boolean_006,boolean_007,boolean_008,boolean_009,number_001,number_002,number_003,number_004,number_005
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		number_006,number_007,string_001,string_002,string_003,string_004,string_005,list_001,list_002,list_003,list_004,list_005,list_015,list_016,context_001,context_002
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		context_003,context_004,context_005,context_006,context_007,date_001,date_002,date_003,date_004,time_001,time_002,time_002_a,time_002_b,time_003,time_004,time_006
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		time_010,time_011,time_012,datetime_001,datetime_002,datetime_003,datetime_004,datetime_005,datetime_006,datetime_008,datetime_008_a,datetime_008_b,datetime_009,datetime_010,datetime_011,datetime_012
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		datetime_013,dt_duration_001,dt_duration_002,dt_duration_003,dt_duration_004,dt_duration_005,dt_duration_006,dt_duration_007,ym_duration_001,ym_duration_002,ym_duration_003,ym_duration_004,ym_duration_005,ym_duration_006,ym_duration_007,ym_duration_008
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		deep_001,deep_002,deep_003,deep_004,deep_005,deep_006,deep_007,range_001,range_002,range_003,range_004,range_005
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	FAIL	evaluation_error	list_006,list_007,list_008,list_009,list_010,list_011,list_012,list_013,list_014
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	FAIL	value	time_005,time_009,datetime_003_a,range_006,range_007,range_008,range_009
-compliance-level-3/0069-feel-list/0069-feel-list-test-01.xml	PASS		001,001_a,002,003,004,005,006,007,008,009,010,011,024,025,026,027
-compliance-level-3/0069-feel-list/0069-feel-list-test-01.xml	PASS		028,029,030
-compliance-level-3/0069-feel-list/0069-feel-list-test-01.xml	FAIL	evaluation_error	012,013,014,015,016,017,018,019,020,021,022,023,031,032,033,034
+compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		number_006,number_007,string_001,string_002,string_003,string_004,string_005,list_001,list_002,list_003,list_004,list_005,list_006,list_007,list_008,list_009
+compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		list_010,list_011,list_012,list_013,list_014,list_015,list_016,context_001,context_002,context_003,context_004,context_005,context_006,context_007,date_001,date_002
+compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		date_003,date_004,time_001,time_002,time_002_a,time_002_b,time_003,time_004,time_005,time_006,time_009,time_010,time_011,time_012,datetime_001,datetime_002
+compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		datetime_003,datetime_003_a,datetime_004,datetime_005,datetime_006,datetime_008,datetime_008_a,datetime_008_b,datetime_009,datetime_010,datetime_011,datetime_012,datetime_013,dt_duration_001,dt_duration_002,dt_duration_003
+compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		dt_duration_004,dt_duration_005,dt_duration_006,dt_duration_007,ym_duration_001,ym_duration_002,ym_duration_003,ym_duration_004,ym_duration_005,ym_duration_006,ym_duration_007,ym_duration_008,deep_001,deep_002,deep_003,deep_004
+compliance-level-3/0068-feel-equality/0068-feel-equality-test-01.xml	PASS		deep_005,deep_006,deep_007,range_001,range_002,range_003,range_004,range_005,range_006,range_007,range_008,range_009
+compliance-level-3/0069-feel-list/0069-feel-list-test-01.xml	PASS		001,001_a,002,003,004,005,006,007,008,009,010,011,012,013,014,015
+compliance-level-3/0069-feel-list/0069-feel-list-test-01.xml	PASS		016,017,018,019,020,021,022,023,024,025,026,027,028,029,030
+compliance-level-3/0069-feel-list/0069-feel-list-test-01.xml	FAIL	evaluation_error	031,032,033,034
 compliance-level-3/0070-feel-instance-of/0070-feel-instance-of-test-01.xml	PASS		null_001,null_002,null_003,null_004,null_005,null_006,null_007,null_008,null_009,null_010,null_012,number_001,number_002,number_003,number_004,number_005
 compliance-level-3/0070-feel-instance-of/0070-feel-instance-of-test-01.xml	PASS		number_006,number_007,number_008,number_009,number_010,number_012,number_013,string_001,string_002,string_003,string_004,string_005,string_006,string_007,string_008,string_009
 compliance-level-3/0070-feel-instance-of/0070-feel-instance-of-test-01.xml	PASS		string_010,string_012,string_013,boolean_001,boolean_002,boolean_003,boolean_004,boolean_005,boolean_006,boolean_007,boolean_008,boolean_009,boolean_010,boolean_012,date_001,date_002
@@ -146,10 +145,8 @@ compliance-level-3/0076-feel-external-java/0076-feel-external-java-test-01.xml	U
 compliance-level-3/0076-feel-external-java/0076-feel-external-java-test-01.xml	UNSUPPORTED	kind	literal_012,varargs_001
 compliance-level-3/0077-feel-nan/0077-feel-nan-test-01.xml	FAIL	evaluation_error	decision_001
 compliance-level-3/0078-feel-infinity/0078-feel-infinity-test-01.xml	FAIL	evaluation_error	decision_001,decision_002
-compliance-level-3/0080-feel-getvalue-function/0080-feel-getvalue-function-test-01.xml	PASS		decision_001,decision_002,decision_003,decision_004,decision_005,decision_006,decision_007,decision_009,decision_010,decision_011,decision_012,decision_013,decision_014
-compliance-level-3/0080-feel-getvalue-function/0080-feel-getvalue-function-test-01.xml	FAIL	missing_error	decision_008
-compliance-level-3/0081-feel-getentries-function/0081-feel-getentries-function-test-01.xml	PASS		decision_001,decision_002,decision_003,decision_004,decision_005,decision_007,decision_008,decision_009
-compliance-level-3/0081-feel-getentries-function/0081-feel-getentries-function-test-01.xml	FAIL	missing_error	decision_006
+compliance-level-3/0080-feel-getvalue-function/0080-feel-getvalue-function-test-01.xml	PASS		decision_001,decision_002,decision_003,decision_004,decision_005,decision_006,decision_007,decision_008,decision_009,decision_010,decision_011,decision_012,decision_013,decision_014
+compliance-level-3/0081-feel-getentries-function/0081-feel-getentries-function-test-01.xml	PASS		decision_001,decision_002,decision_003,decision_004,decision_005,decision_006,decision_007,decision_008,decision_009
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01.xml	PASS		decision_001,decision_003,decision_004,decision_005,decision_006_a,decision_007,decision_007_a,decision_008,decision_bkm_001,decision_bkm_002,decision_bkm_003,decision_bkm_004_a,decision_bkm_004_b,decision_bkm_005,decision_bkm_005_a,invoke_001
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01.xml	PASS		invoke_002,invoke_004,invoke_005,invoke_006,invoke_007,fd_001,fd_002,literal_001,literal_002,literal_004,literal_005,literal_006,decisionService_001,decisionService_002,decisionService_002_a,decisionService_002_b
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01.xml	PASS		decisionService_002_c

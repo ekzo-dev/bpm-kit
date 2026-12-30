@@ -337,10 +337,10 @@ module BPM::FEEL
 
       # Not applicable: "access an item property if the custom context contains a variable with the same name" uses a Scala CustomContext
 
-      it "should return null if the value is not a list" do
+      it "filters a non-null scalar as one item" do
         _(evaluate("x[even(item)]")).must_be_nil
-
-        _(evaluate("x[even(item)]", x: 2)).must_be_nil
+        _(evaluate("x[even(item)]", x: 2)).must_equal [2]
+        _(evaluate("x[even(item)]", x: 3)).must_equal []
 
         _(evaluate("x[1]")).must_be_nil
       end

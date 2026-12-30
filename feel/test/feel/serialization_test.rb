@@ -147,6 +147,7 @@ module BPM::FEEL
       end
 
       it "should be the same as the FEEL function to json()" do
+        BPM::FEEL.config.use(Extensions::Camunda)
         VALUES.each_value do |expression|
           _(BPM::FEEL.to_json(BPM::FEEL.evaluate(expression))).must_equal BPM::FEEL.evaluate("to json(#{expression})")
         end

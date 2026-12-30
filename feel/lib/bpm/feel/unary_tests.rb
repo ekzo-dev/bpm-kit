@@ -2,16 +2,10 @@
 
 module BPM::FEEL
   class UnaryTests < LiteralExpression
-    attr_reader :id, :text
-
-    def self.from_json(json)
-      UnaryTests.new(id: json[:id], text: json[:text])
-    end
-
-    # The parsed tree, shared with the unary tests of the same text (see
-    # FEEL.unary_tests_tree_cache).
     def tree
-      @tree ||= BPM::FEEL.unary_tests_tree_cache.fetch(text) { Parser.parse_test(text.nil? || text.empty? ? "-" : text).to_runtime }
+      @tree ||= BPM::FEEL.unary_tests_tree_cache.fetch(text, version: version) do
+        Parser.parse_test(text.nil? || text.empty? ? "-" : text).to_runtime(version)
+      end
     end
 
     # Parses the unary tests and compiles them into closures now rather than on
@@ -35,7 +29,10 @@ module BPM::FEEL
     # Tests the input value. The options `strict:` and `warnings:` as in
     # FEEL.evaluate: `test(5, { max: 10 }, strict: true)`.
     def test(input, variables = {}, options = @options)
-      return true if any_input?
+      if any_input?
+        Diagnostics.validate_options(options) if options
+        return true
+      end
       if options.nil? && (!Diagnostics.enabled || Thread.current[Diagnostics::KEY].nil?)
         return tree.compiled_test.call(input, RootScope.build(variables)) == true
       end

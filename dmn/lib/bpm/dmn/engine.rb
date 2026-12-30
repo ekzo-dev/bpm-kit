@@ -59,9 +59,10 @@ module BPM::DMN
       end
     end
 
-    attr_reader :expression_options
+    attr_reader :expression_options, :strict
 
     def initialize(strict: nil)
+      @strict = strict
       @expression_options = { strict: strict, strict_null_arguments: strict }.freeze unless strict.nil?
       registry = Registry.new
       yield registry if block_given?

@@ -82,6 +82,19 @@ module BPM::FEEL
     end
 
     describe :variables do
+      it "fixes the syntax of names before any input is supplied" do
+        expression = BPM::FEEL.compile('[a-b, `a-b`, `aaa aaa`, row.`aaa aaa`, "aaa aaa"]')
+        _(expression.named_variables).must_equal ["a", "b", "a-b", "aaa aaa", "row.aaa aaa"]
+        _(expression.evaluate(a: 8, b: 3)).must_equal [5, nil, nil, nil, "aaa aaa"]
+        data = { "a" => 8, "b" => 3, "a-b" => 20, "aaa aaa" => 1, "row" => { "aaa aaa" => 7 } }
+        _(expression.evaluate(data, strict: true)).must_equal [5, 20, 1, 7, "aaa aaa"]
+        _(expression.evaluate(data.merge("a-b" => 40))).must_equal [5, 40, 1, 7, "aaa aaa"]
+        _ { BPM::FEEL.compile("aaa aaa") }.must_raise SyntaxError
+        _ { BPM::FEEL.compile("row.aaa aaa") }.must_raise SyntaxError
+        _(BPM::FEEL.evaluate("{aaa aaa: 1}.`aaa aaa`")).must_equal 1
+        _(BPM::FEEL.evaluate('get value(row, "aaa aaa")', variables: data)).must_equal 7
+      end
+
       it "keeps function names out of variable lookups, including in contexts and filters" do
         expr = BPM::FEEL.compile('concatenate(log, ["message"])')
         _(BPM::FEEL.serialize(expr.evaluate)).must_equal [nil, "message"]

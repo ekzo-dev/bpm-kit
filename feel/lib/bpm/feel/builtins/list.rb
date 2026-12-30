@@ -317,12 +317,6 @@ module BPM::FEEL
         return unless list.is_a?(Array)
         ListSupport.distinct(list)
       },
-      "duplicate values": ->(list) {
-        return unless list.is_a?(Array)
-        ListSupport.distinct(list).select do |value|
-          list.count { |item| ListSupport.feel_equal(item, value) } > 1
-        end
-      },
       "flatten": ->(list) {
         return unless list.is_a?(Array)
         ListSupport.flatten(list)
@@ -353,14 +347,6 @@ module BPM::FEEL
         elsif prefix.is_a?(String) && suffix.is_a?(String)
           ListSupport.join(list, delimiter: delimiter.to_s, prefix: prefix, suffix: suffix)
         end
-      },
-      "is empty": ->(list) {
-        return unless list.is_a?(Array)
-        list.empty?
-      },
-      "partition": ->(list, size) {
-        return unless list.is_a?(Array) && size.is_a?(Numeric) && size.to_i > 0
-        list.each_slice(size.to_i).to_a
       },
     }.freeze
   end

@@ -694,16 +694,28 @@ module BPM::FEEL
 
       case left_kind
       when :date then left <=> right
-      when :time then left <=> right
+      when :time
+        return nil unless left.class == right.class
+        if left.is_a?(ZonedTime)
+          compare_seconds(left.utc_seconds, right.utc_seconds)
+        else
+          compare_seconds(left.seconds, right.seconds)
+        end
       when :date_time
         if left.is_a?(LocalDateTime) || right.is_a?(LocalDateTime)
-          wall_clock(left) <=> wall_clock(right)
+          compare_seconds(wall_clock(left).time.to_r, wall_clock(right).time.to_r)
         else
-          left.to_r <=> right.to_r
+          compare_seconds(left.to_r, right.to_r)
         end
       when :years_months_duration then total_months(left) <=> total_months(right)
       when :days_time_duration then total_seconds(left) <=> total_seconds(right)
       end
+    end
+
+    # FEEL ordering and equality use the same millisecond resolution.
+    # Preserve the full seconds for arithmetic, serialization and is().
+    def compare_seconds(left, right)
+      (left * 1_000).floor <=> (right * 1_000).floor
     end
 
     def compare(operator, left, right)
@@ -714,10 +726,6 @@ module BPM::FEEL
     end
 
     def equal(left, right)
-      left = normalize(left)
-      right = normalize(right)
-      return left == right if kind(left) == :time && kind(right) == :time
-
       compare_values(left, right)&.zero? || false
     end
 

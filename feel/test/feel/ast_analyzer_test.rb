@@ -97,8 +97,9 @@ module BPM::FEEL
       end
 
       it "should exclude built-in functions on demand" do
+        BPM::FEEL.config.use(Extensions::Camunda)
         _(functions("decimal(discount(x), 2) + uuid()", builtins: false)).must_equal ["discount"]
-        BPM::FEEL.config.camunda_extensions = false
+        BPM::FEEL.config.extensions = []
         _(functions("decimal(discount(x), 2) + uuid()", builtins: false)).must_equal %w[discount uuid]
       end
     end

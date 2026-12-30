@@ -14,7 +14,9 @@ repository with its own dependencies. The root Gemfile is for development.
 The FEEL interpreter and grammar come from the Ekzo workflow-kit fork. DMN has
 a standalone XML compiler and uses FEEL to evaluate decisions. BPMN supports
 pluggable languages, decision providers and extensions. Installing or requiring
-a gem leaves the vocabulary of existing engines unchanged.
+a gem leaves the vocabulary of existing engines unchanged. Register
+[optional FEEL function sets](feel/README.md#extensions) explicitly to enable
+Camunda functions or add your own.
 
 ## Installation from Git
 

@@ -97,13 +97,11 @@ module BPM::FEEL
         end
       end
 
-      # A filter can use `item` and, for a list of context literals, their
-      # entries.
+      # A filter can use `item` and the fields of a context literal or list of contexts.
       def filter_names(value)
         names = ["item"]
-        return names unless type(value) == "list"
-
-        Array(get(value, :items)).each do |item|
+        items = type(value) == "list" ? Array(get(value, :items)) : [value]
+        items.each do |item|
           next unless type(item) == "context"
 
           names.concat(Array(get(item, :entries)).map { |entry| get(entry, :key) }.compact)

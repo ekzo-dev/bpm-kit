@@ -197,9 +197,6 @@ module BPM::FEEL
       "month of year": ->(date) {
         TemporalFunctions.with_date(date) { |d| Date::MONTHNAMES[d.month] }
       },
-      "last day of month": ->(date) {
-        TemporalFunctions.with_date(date) { |d| Temporal.date(d.year, d.month, -1) }
-      },
     }.freeze
   end
 end

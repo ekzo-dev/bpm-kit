@@ -242,7 +242,7 @@ module BPM::FEEL
         _(test('time("08:31:14")', local_time("08:31:14"))).must_equal true
 
         _(test('time("10:00:00+02:00")', offset_time("10:00:00+01:00"))).must_equal false
-        _(test('time("11:00:00+02:00")', offset_time("10:00:00+01:00"))).must_equal false
+        _(test('time("11:00:00+02:00")', offset_time("10:00:00+01:00"))).must_equal true
         _(test('time("10:00:00+01:00")', offset_time("10:00:00+01:00"))).must_equal true
       end
 

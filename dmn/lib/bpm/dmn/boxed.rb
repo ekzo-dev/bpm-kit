@@ -29,7 +29,7 @@ module BPM::DMN
   module Boxed
     Typed = Data.define(:logic, :reference, :types) do
       def evaluate(scope)
-        types.coerce(logic.evaluate(scope), reference, "expression")
+        types.coerce_result(logic.evaluate(scope), reference, "expression")
       end
     end
 

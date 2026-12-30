@@ -582,6 +582,8 @@ module BPM::FEEL
     end
 
     describe :builtin_functions do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       describe :conversion do
         it "should eval string" do
           _(LiteralExpression.new(text: "string(123)").evaluate).must_equal "123"

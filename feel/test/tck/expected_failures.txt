@@ -8,28 +8,6 @@ compliance-level-2/0118-multi-priority-hitpolicy/0118-multi-priority-hitpolicy-t
 compliance-level-3/0021-singleton-list/0021-singleton-list-test-01#001  # FAILURE: decision2: expected "John", got ["John"] | decision4: expected "Bob", got ["Bob"]
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_0de87bf9-0269-40b1-b7ac-767ae9a99b89  # FAILURE: Person's description: expected "Bob is a dad of 3 children.", got nil
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_20d7e21f-f58f-4a78-8074-a70cbf13de83  # FAILURE: Person's description: expected "Alice is a mother of 2 children.", got nil
-compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01#007  # FAILURE: decision007: expected an evaluation error, got 1
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_006  # FAILURE: list_006: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_007  # FAILURE: list_007: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_008  # FAILURE: list_008: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_009  # FAILURE: list_009: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_010  # FAILURE: list_010: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_011  # FAILURE: list_011: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_012  # FAILURE: list_012: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_013  # FAILURE: list_013: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_014  # FAILURE: list_014: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#time_005  # FAILURE: time_005: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#datetime_003_a  # FAILURE: datetime_003_a: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#range_010  # FAILURE: range_010: expected false, got true
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#012  # FAILURE: decision012: expected [true], got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#013  # FAILURE: decision013: expected [], got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#014  # FAILURE: decision014: expected [0.1e3], got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#015  # FAILURE: decision015: expected [], got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#016  # FAILURE: decision016: expected ["foo"], got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#017  # FAILURE: decision017: expected [], got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#018  # FAILURE: decision018: expected true, got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#019  # FAILURE: decision019: expected 0.1e3, got nil
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#020  # FAILURE: decision020: expected "foo", got nil
 compliance-level-3/0070-feel-instance-of/0070-feel-instance-of-test-01#number_013  # FAILURE: number_013: expected true, got false
 compliance-level-3/0070-feel-instance-of/0070-feel-instance-of-test-01#string_013  # FAILURE: string_013: expected true, got false
 compliance-level-3/0070-feel-instance-of/0070-feel-instance-of-test-01#list_013  # FAILURE: list_013: expected true, got false
@@ -106,8 +84,6 @@ compliance-level-3/0086-import/0086-import-test-01#test_002  # UNSUPPORTED: impo
 compliance-level-3/0088-no-decision-logic/0088-no-decision-logic-test-01#001  # UNSUPPORTED: decision service invocation
 compliance-level-3/0089-nested-inputdata-imports/0089-nested-inputdata-imports-test-01#001  # UNSUPPORTED: import
 compliance-level-3/0092-feel-lambda/0092-feel-lambda-test-01#013  # UNSUPPORTED: decision service
-compliance-level-3/1145-feel-context-function/1145-feel-context-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got {"a" => 2}
-compliance-level-3/1146-feel-context-put-function/1146-feel-context-put-function-test-01#nested009  # FAILURE: nested009: expected an evaluation error, got {"x" => 1, "y" => {"a" => {"b" => {"c" => 2}}}}
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#001  # FAILURE: To Singleton List: expected ["abc"], got "abc"
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#002  # FAILURE: From Singleton List: expected "abc", got ["abc"]
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#002_a  # FAILURE: From Singleton List Error: expected nil, got ["abc", "bcd"]

@@ -394,6 +394,8 @@ module BPM::FEEL
     end
 
     describe "A duplicate values() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return duplicate values" do
         _(evaluate(" duplicate values([1,2,3,2,1]) ")).must_equal [1, 2]
       end
@@ -517,6 +519,8 @@ module BPM::FEEL
     end
 
     describe "A list is empty() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return if the list is empty" do
         _(evaluate(" is empty([]) ")).must_equal true
         _(evaluate(" is empty([1]) ")).must_equal false
@@ -526,6 +530,8 @@ module BPM::FEEL
     end
 
     describe "A partition() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return list partitioned by _" do
         _(evaluate(" partition([1,2,3,4,5], 2) ")).must_equal [[1, 2], [3, 4], [5]]
         _(evaluate(" partition(list: [1,2,3,4,5], size: 2) ")).must_equal [[1, 2], [3, 4], [5]]

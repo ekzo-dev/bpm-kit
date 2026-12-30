@@ -6,6 +6,7 @@ require "minitest/autorun"
 require "minitest/spec"
 require "pathname"
 require "bpm/feel"
+require "bpm/feel/extensions/camunda"
 
 raise "FEEL loaded a workflow dependency" if defined?(BPM::BPMN) || defined?(BPM::DMN)
 raise "ActiveSupport must not be loaded by the FEEL tests" if defined?(ActiveSupport) && !ENV["FEEL_INTEROP"]
@@ -15,7 +16,7 @@ class Minitest::Spec
     BPM::FEEL.config.functions = {}
     BPM::FEEL.config.strict = false
     BPM::FEEL.config.time_zone = nil
-    BPM::FEEL.config.camunda_extensions = true
+    BPM::FEEL.config.extensions = []
   end
 
   # Pins the current time (Time.now) during the block.
@@ -28,6 +29,7 @@ class Minitest::Spec
   end
 
   after :each do
+    BPM::FEEL.config.extensions = []
   end
 
   def file_fixture(filename)

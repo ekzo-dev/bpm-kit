@@ -18,7 +18,16 @@ module BPM::FEEL
         @implementation.call(*args)
       end
 
+      # These built-ins receive data arguments, including names shared with
+      # registered functions. They have no FEEL body to inspect.
+      def calls_parameter?(_name) = false
+
       def call_named(named_args)
+        args = bind_named(named_args)
+        call(*args) if args
+      end
+
+      def bind_named(named_args)
         bindings = {}
         named_args.each do |key, value|
           name = key.to_s.gsub(/\s+/, " ")
@@ -27,7 +36,7 @@ module BPM::FEEL
 
           bindings[name] = value
         end
-        call(*params.map { |param| bindings[param] })
+        params.map { |param| bindings[param] }
       end
 
       def inspect
@@ -86,9 +95,10 @@ module BPM::FEEL
         if rest.empty?
           result[key] = value
         else
-          # a value that is not a context is replaced (as feel-scala does)
-          child = fetch(result, key)
-          result[key] = put_path(context?(child) ? child : {}, rest, value)
+          child = result.fetch(key) { {} }
+          return nil unless context?(child)
+
+          result[key] = put_path(child, rest, value)
           return nil if result[key].nil?
         end
         result
@@ -122,9 +132,7 @@ module BPM::FEEL
       end
 
       # A context from a list of entries (a single entry is a singleton
-      # list). Null if an entry is not valid. A later entry overrides an
-      # earlier one with the same key (as feel-scala does; the DMN TCK
-      # expects null).
+      # list). Each entry must supply a unique string key and a value.
       def from_entries(entries)
         entries = [entries] if context?(entries)
         return nil unless entries.is_a?(Array)
@@ -134,6 +142,7 @@ module BPM::FEEL
 
           key = fetch(entry, "key")
           return nil unless key.is_a?(String)
+          return nil if result.key?(key)
 
           result[key] = fetch(entry, "value")
         end
@@ -142,29 +151,27 @@ module BPM::FEEL
 
     # `key` is a key, `keys` a list of keys (a path).
     context_put = Class.new(AliasedBuiltin) do
-      def call_named(named_args)
+      def bind_named(named_args)
         key = named_args.find { |name, _value| name.to_s == "key" }
         return nil if key && key.last.is_a?(Array)
 
         super
       end
-    end.new(%w[context key value], "keys" => "key") do |context, keys, value|
+    end.new(%w[context key value], { "keys" => "key" }) do |context, keys, value|
       ContextSupport.context_put(context, keys, value)
     end
 
     context_merge = ->(*contexts) { ContextSupport.context_merge(contexts) }
 
     CONTEXT = {
-      "get value": AliasedBuiltin.new(%w[context key], "m" => "context", "keys" => "key") do |context, keys|
+      "get value": AliasedBuiltin.new(%w[context key], { "m" => "context", "keys" => "key" }) do |context, keys|
         ContextSupport.get_value(context, keys)
       end,
-      "get entries": AliasedBuiltin.new(%w[context], "m" => "context") do |context|
+      "get entries": AliasedBuiltin.new(%w[context], { "m" => "context" }) do |context|
         ContextSupport.get_entries(context)
       end,
       "context put": context_put,
-      "put": context_put, # deprecated
       "context merge": context_merge,
-      "put all": context_merge, # deprecated
       "context": ->(entries) { ContextSupport.from_entries(entries) },
     }.freeze
   end

@@ -70,6 +70,8 @@ module BPM::FEEL
       return -1 if left.equal?(NEGATIVE_INFINITY) || right.equal?(POSITIVE_INFINITY)
       return 1 if left.equal?(POSITIVE_INFINITY) || right.equal?(NEGATIVE_INFINITY)
 
+      return Temporal.compare_values(left, right) if Temporal.temporal?(left)
+
       left <=> right
     rescue ArgumentError, NoMethodError, TypeError
       nil
@@ -110,7 +112,7 @@ module BPM::FEEL
     alias_method :===, :include?
 
     def ==(other)
-      other.is_a?(Range) &&
+      other.instance_of?(self.class) &&
         start == other.start && self.end == other.end &&
         start_included == other.start_included && end_included == other.end_included
     end
@@ -145,5 +147,30 @@ module BPM::FEEL
     def inspect
       "#<FEEL::Range #{self}>"
     end
+  end
+
+  # (= x) and (!= x) expose the same endpoint properties as intervals.
+  # Keep the operator for equality, membership and round trips.
+  class UnaryRange < Range
+    attr_reader :operator
+
+    def initialize(operator, value)
+      raise ArgumentError, "Invalid unary range operator" unless %w[= !=].include?(operator)
+
+      @operator = -operator
+      super(value, value, operator == "=", operator == "=")
+    end
+
+    def include?(input)
+      equal = feel_equal_or_nil(input, start)
+      operator == "!=" && !equal.nil? ? !equal : equal
+    end
+    alias_method :member?, :include?
+    alias_method :===, :include?
+
+    def to_feel_string(&format)
+      "#{operator} #{format ? format.call(start) : start}"
+    end
+    alias_method :to_s, :to_feel_string
   end
 end

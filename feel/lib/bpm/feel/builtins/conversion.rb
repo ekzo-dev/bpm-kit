@@ -124,21 +124,6 @@ module BPM::FEEL
         text = text.tr(decimal_separator, ".") if decimal_separator
         ConversionFormat.parse_number(text)
       },
-      "from json": ->(json) {
-        return unless json.is_a?(String)
-        begin
-          JSON.parse(json, decimal_class: BigDecimal)
-        rescue JSON::ParserError
-          nil
-        end
-      },
-      "to json": ->(value) {
-        begin
-          ConversionFormat.generate_json(ConversionFormat.to_json_value(value))
-        rescue JSON::GeneratorError, TypeError
-          nil
-        end
-      },
     }.freeze
   end
 end

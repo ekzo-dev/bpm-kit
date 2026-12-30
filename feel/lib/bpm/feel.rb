@@ -17,6 +17,7 @@ $VERBOSE = verbose
 
 require "bpm/feel/errors"
 require "bpm/feel/diagnostics"
+require "bpm/feel/extensions"
 require "bpm/feel/configuration"
 require "bpm/feel/expression_cache"
 require "bpm/feel/scope"
@@ -48,8 +49,8 @@ module BPM::FEEL
   # be computed raises FEEL::EvaluationError instead of returning null (see
   # FEEL::Diagnostics for the reasons). With a `warnings:` array, the reasons
   # of the null results are added to it as FEEL::Warning.
-  def self.evaluate(expression_text, variables: {}, strict: nil, warnings: nil)
-    expression = compile(expression_text)
+  def self.evaluate(expression_text, variables: {}, strict: nil, warnings: nil, version: DEFAULT_VERSION)
+    expression = compile(expression_text, version: version)
     return expression.evaluate(variables) if strict.nil? && warnings.nil?
 
     expression.evaluate(variables, strict: strict, warnings: warnings)
@@ -57,8 +58,8 @@ module BPM::FEEL
 
   # Evaluates unary tests against an input value. The parsed tests are cached
   # (see FEEL.compile_test).
-  def self.test(input, unary_tests_text, variables: {}, strict: nil, warnings: nil)
-    unary_tests = compile_test(unary_tests_text)
+  def self.test(input, unary_tests_text, variables: {}, strict: nil, warnings: nil, version: DEFAULT_VERSION)
+    unary_tests = compile_test(unary_tests_text, version: version)
     return unary_tests.test(input, variables) if strict.nil? && warnings.nil?
 
     unary_tests.test(input, variables, strict: strict, warnings: warnings)
@@ -71,12 +72,12 @@ module BPM::FEEL
   #   expression.evaluate(a: 1, b: 2) # => 3
   #   expression.evaluate(a: 5, b: 6) # => 11
   #
-  # Compiled expressions are cached by text (LRU, see
+  # Compiled expressions are cached by text and DMN version (LRU, see
   # `config.expression_cache_size`) and are safe to share between threads.
   # Raises FEEL::SyntaxError if the expression is not valid.
-  def self.compile(expression_text)
-    expression = expression_cache.fetch(expression_text) do
-      LiteralExpression.new(text: expression_text).tap { |expression| expression.compile! if expression.valid? }
+  def self.compile(expression_text, version: DEFAULT_VERSION)
+    expression = expression_cache.fetch(expression_text, version: version) do
+      LiteralExpression.new(text: expression_text, version: version).tap { |expression| expression.compile! if expression.valid? }
     end
     raise SyntaxError, "Expression is not valid: #{expression_text}" unless expression.valid?
 
@@ -85,9 +86,9 @@ module BPM::FEEL
 
   # Parses unary tests once and returns a reusable FEEL::UnaryTests, cached
   # like FEEL.compile. Raises FEEL::SyntaxError if the tests are not valid.
-  def self.compile_test(unary_tests_text)
-    unary_tests = unary_tests_cache.fetch(unary_tests_text) do
-      UnaryTests.new(text: unary_tests_text).tap { |unary_tests| unary_tests.compile! if unary_tests.valid? }
+  def self.compile_test(unary_tests_text, version: DEFAULT_VERSION)
+    unary_tests = unary_tests_cache.fetch(unary_tests_text, version: version) do
+      UnaryTests.new(text: unary_tests_text, version: version).tap { |unary_tests| unary_tests.compile! if unary_tests.valid? }
     end
     raise SyntaxError, "Unary tests are not valid: #{unary_tests_text}" unless unary_tests.valid?
 
@@ -102,9 +103,8 @@ module BPM::FEEL
     @unary_tests_cache ||= ExpressionCache.new(config.expression_cache_size)
   end
 
-  # The parsed trees, shared by all the expressions (and unary tests) with the
-  # same text: e.g. the expressions of DMN definitions loaded again are not
-  # parsed again. Same size as the expression cache.
+  # Expressions with the same text and DMN version share a parsed tree,
+  # including when a DMN model is reloaded. Same size as the expression cache.
   def self.tree_cache
     @tree_cache ||= ExpressionCache.new(config.expression_cache_size)
   end

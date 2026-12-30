@@ -143,9 +143,9 @@ module BPM::FEEL
         _(evaluate(" abs(-10) ")).must_equal 10
       end
 
-      it "should be invoked with named parameter number" do
-        _(evaluate(" abs(number: 1) ")).must_equal 1
-        _(evaluate(" abs(number: -1) ")).must_equal 1
+      it "rejects an undeclared parameter name" do
+        _(evaluate("abs(number: 1)")).must_be_nil
+        _(evaluate("abs(number: -1)")).must_be_nil
       end
 
       it "should be invoked with named parameter n" do
@@ -247,6 +247,8 @@ module BPM::FEEL
     end
 
     describe "A random number() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "should return a number" do
         _(evaluate(" random number() ")).must_be_kind_of Numeric
       end

@@ -87,8 +87,24 @@ does not claim an OMG conformance level.
 The default engine inherits FEEL diagnostics. `Engine.new(strict: true)` enables
 strict FEEL diagnostics for that engine and reports invalid null arithmetic
 and function arguments as evaluation errors. Logical null propagation remains
-available. `strict: false` selects lenient FEEL evaluation. Structural validation,
-declared types, table domains and policy errors apply independently.
+available. When a typed expression or decision result cannot be converted to
+its declared shape, strict mode raises `BPM::DMN::TypeMismatch`, a subclass of
+`EvaluationError`. Lenient evaluation returns null for that result. For example,
+a singleton list converts to its scalar element, while a two-element list
+cannot produce a scalar. Input binding, allowed values and table policies
+remain enforced in both modes.
+
+The compiler reads the DMN edition (1.3 through 1.6) from the XML model
+namespace and passes it to [FEEL](../feel/README.md#feel-versions) when
+compiling expressions and unary tests. Each imported model keeps its own
+version. DMN 1.3 treats a single open null endpoint as unbounded. Later
+editions return null for that interval.
+
+The compiler escapes multi-word names declared in the XML, such as an input
+named `unit price`, before parsing expressions. Adding keys to the input data
+at evaluation time cannot change the parse. Use backticks to reference
+undeclared names with spaces. [Optional FEEL functions](../feel/README.md#extensions)
+are configured separately from XML extensions.
 
 Run `bundle exec rake tck:dmn` from the repository root. See the
 [DMN TCK results, gaps and commands](test/tck/README.md) for the independent

@@ -55,6 +55,7 @@ module BPM::FEEL
         Temporal.zoned?(value) ? tagged.merge("offset" => Temporal.format_offset(value.utc_offset)) : tagged
       when Date, LocalTime, LocalDateTime, Duration
         { TAG => type_name(value), "value" => Temporal.format_value(value) }
+      when UnaryRange then { TAG => "unary comparison", "operator" => value.operator, "value" => serialize(value.start) }
       when BPM::FEEL::Range then serialize_range(value)
       else
         raise SerializationError, "can't serialize #{value.inspect} (#{value.class})"
@@ -115,6 +116,11 @@ module BPM::FEEL
       value = case type
       when "context" then return restore_context(data["value"])
       when "range" then return restore_range(data)
+      when "unary comparison"
+        operator = data["operator"]
+        raise SerializationError, "invalid unary comparison" unless %w[= !=].include?(operator) && !text.nil?
+
+        UnaryRange.new(operator, restore(text))
       when "number" then Builtins::ConversionFormat.parse_number(text)
       when "date" then Temporal.parse_date(text)
       when "time" then restore_time(text, data["zone"])

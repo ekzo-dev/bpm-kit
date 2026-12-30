@@ -73,6 +73,7 @@ module BPM::FEEL
     end
 
     it "A last day of month() function should return the the last day of the month" do
+      BPM::FEEL.config.use(Extensions::Camunda)
       _(evaluate(" last day of month(date(2022,10,17)) ")).must_equal Date.new(2022, 10, 31)
 
       _(evaluate("last day of month(#{date})")).must_equal Date.new(2019, 9, 30)
@@ -81,6 +82,7 @@ module BPM::FEEL
     end
 
     it "A last day of month() function should take the leap years into account" do
+      BPM::FEEL.config.use(Extensions::Camunda)
       _(evaluate(' last day of month(date("2022-02-01")) ')).must_equal Date.new(2022, 2, 28)
 
       _(evaluate(' last day of month(date("2024-02-01")) ')).must_equal Date.new(2024, 2, 29)

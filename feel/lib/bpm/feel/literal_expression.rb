@@ -2,23 +2,25 @@
 
 module BPM::FEEL
   class LiteralExpression
-    attr_reader :id, :text
+    attr_reader :id, :text, :version
 
     def self.from_json(json)
-      LiteralExpression.new(id: json[:id], text: json[:text])
+      new(id: json[:id], text: json[:text], version: json.fetch(:version, DEFAULT_VERSION))
     end
 
-    def initialize(id: nil, text:, options: nil)
+    def initialize(id: nil, text:, options: nil, version: DEFAULT_VERSION)
+      raise ArgumentError, "Unsupported FEEL version #{version.inspect}" unless STANDARD_VERSIONS.include?(version)
+
+      @version = version.frozen? ? version : version.dup.freeze
       @options = options
       @id = id
-      @text = text&.strip
+      @text = text&.strip&.freeze
     end
 
-    # The parsed tree, shared with the expressions of the same text (see
-    # FEEL.tree_cache).
+    # Expressions with the same text and DMN version share a parsed tree.
     def tree
-      @tree ||= BPM::FEEL.tree_cache.fetch(text) do
-        root = RuntimeTree.json_root(text) || Parser.parse(text).to_runtime
+      @tree ||= BPM::FEEL.tree_cache.fetch(text, version: version) do
+        root = RuntimeTree.json_root(text) || Parser.parse(text).to_runtime(version)
         constant(root)&.prepare_result
         root
       end
@@ -86,15 +88,12 @@ module BPM::FEEL
       AST.variables(tree.to_ast).map { |path| path.join(".") }
     end
 
-    # The built-in functions by name: the standard DMN functions and, unless
-    # `config.camunda_extensions` is false, the extensions of Camunda
-    # (Builtins::CAMUNDA_EXTENSIONS).
-    def self.builtin_functions(camunda_extensions: BPM::FEEL.config.camunda_extensions)
-      camunda_extensions ? all_builtin_functions : standard_builtin_functions
+    def self.builtin_functions
+      BPM::FEEL.config.registry.functions
     end
 
-    def self.all_builtin_functions
-      @all_builtin_functions ||= (
+    def self.standard_builtin_functions
+      @standard_builtin_functions ||= (
         Builtins::CONVERSION
           .merge(Builtins::BOOLEAN)
           .merge(Builtins::STRING)
@@ -108,19 +107,13 @@ module BPM::FEEL
 
     # The name of a built-in function, or nil.
     def self.builtin_name(function)
-      @builtin_names ||= all_builtin_functions.each_with_object({}.compare_by_identity) { |(name, fn), names| names[fn] = name }
-      @builtin_names[function]
-    end
-
-    def self.standard_builtin_functions
-      @standard_builtin_functions ||= all_builtin_functions.except(*Builtins::CAMUNDA_EXTENSIONS).freeze
+      BPM::FEEL.config.registry.names[function]
     end
 
     def as_json
-      {
-        id: id,
-        text: text,
-      }
+      data = { id: id, text: text }
+      data[:version] = version unless version == DEFAULT_VERSION
+      data
     end
   end
 end

@@ -50,12 +50,6 @@ module BPM::FEEL
 
         [:invalid_argument, "numbers are expected"]
       },
-      "from json" => ->(json = nil, *) {
-        json.is_a?(String) && json.strip == "null" ? nil : [:invalid_argument, "not a valid JSON text"]
-      },
-      # these report their own failures, or return null only for null
-      "assert" => ->(*) {},
-      "get or else" => ->(*) {},
       "string" => ->(*) {},
     }.freeze
   end

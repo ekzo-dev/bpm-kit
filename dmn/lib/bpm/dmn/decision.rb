@@ -47,7 +47,7 @@ module BPM::DMN
       raise EvaluationError, "Decision #{name.inspect} has no logic" unless logic
 
       value = logic.evaluate(variables)
-      types.coerce(value, variable&.type_ref, name)
+      types.coerce_result(value, variable&.type_ref, name)
     end
 
     def evaluate(variables = {})

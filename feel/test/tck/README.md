@@ -14,7 +14,8 @@ bundle exec rake tck:compare
 `cases/` holds the models (`.dmn`) and test cases (`*-test-*.xml`) at the
 revision in `cases/REVISION` (Apache License 2.0, `cases/LICENSE`).
 
-The [translator](runner.rb) converts boxed expressions to FEEL text. It covers
+The [translator](runner.rb) converts boxed expressions to FEEL text and
+compiles it with `version: "1.5"` to match the pinned models. It covers
 contexts, invocations, lists, relations, function definitions, conditionals,
 filters, iterations and decision tables with all hit policies. BKMs become
 FEEL functions. Model names containing spaces, such as `Full Name`, are
@@ -29,8 +30,8 @@ a domain exception for a result marked `errorResult="true"`.
 
 | Profile | Pass / total | Expected failures | Report |
 | --- | ---: | --- | --- |
-| values | 3,282 / 3,407 | [expected_failures.txt](expected_failures.txt) | `feel/tmp/tck_results.tsv` |
-| diagnostic | 3,213 / 3,407 | [diagnostic_failures.txt](diagnostic_failures.txt) | `feel/tmp/diagnostic/tck_results.tsv` |
+| values | 3,306 / 3,407 | [expected_failures.txt](expected_failures.txt) | `feel/tmp/tck_results.tsv` |
+| diagnostic | 3,244 / 3,407 | [diagnostic_failures.txt](diagnostic_failures.txt) | `feel/tmp/diagnostic/tck_results.tsv` |
 
 A new failure, a changed status, a missing listed case or an unexpected pass
 fails the check. `STRICT=1` also fails on known gaps in either profile.

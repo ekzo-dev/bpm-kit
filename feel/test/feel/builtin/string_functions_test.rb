@@ -129,6 +129,8 @@ module BPM::FEEL
     end
 
     describe "An extract() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return a list of strings matching a pattern" do
         _(evaluate(' extract("this is foobar and folbar", "fo[a-z]*") ')).must_equal ["foobar", "folbar"]
 
@@ -143,6 +145,8 @@ module BPM::FEEL
     end
 
     describe "A trim() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return the eliminates leading and trailing spaces of a String" do
         _(evaluate(' trim("hello world") ')).must_equal "hello world"
 
@@ -157,6 +161,8 @@ module BPM::FEEL
     end
 
     describe "A uuid() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return a string" do
         _(evaluate(" uuid() ")).must_be_kind_of String
       end
@@ -167,6 +173,8 @@ module BPM::FEEL
     end
 
     describe "A to base64() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return a string encoded as base64" do
         _(evaluate(' to base64("FEEL") ')).must_equal "RkVFTA=="
 
@@ -175,6 +183,8 @@ module BPM::FEEL
     end
 
     describe "A from base64() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return a string decoded from base64" do
         _(evaluate(' from base64("RkVFTA==") ')).must_equal "FEEL"
 
@@ -187,6 +197,8 @@ module BPM::FEEL
     end
 
     describe "A is blank() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "return true if the string contains only whitespace" do
         _(evaluate(' is blank("") ')).must_equal true
 

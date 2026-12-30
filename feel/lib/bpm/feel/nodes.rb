@@ -200,16 +200,14 @@ module BPM::FEEL
       end
     end
 
-    # Whether the node is only checked for existence, so a missing name or
-    # context entry is null rather than an error: `x = null`, `x != null`,
-    # `is defined(x)`, `get or else(x, default)`.
+    # Cache only the syntax. A function may allow an absent first argument
+    # when its extension is enabled after compilation.
     def existence_check?
-      return @existence_check if defined?(@existence_check)
-
-      @existence_check = Node.existence_check?(self)
+      @existence_check = Node.existence_check(self) unless defined?(@existence_check)
+      @existence_check == true || (@existence_check && BPM::FEEL.config.registry.accepts_missing?(@existence_check))
     end
 
-    def self.existence_check?(node)
+    def self.existence_check(node)
       child = node
       parent = node.parent
       while parent && (parent.instance_of?(Treetop::Runtime::SyntaxNode) || parent.is_a?(Parenthesized) ||
@@ -227,8 +225,7 @@ module BPM::FEEL
         other.is_a?(NullLiteral)
       when PositionalParameters
         invocation = parent.parent
-        invocation.is_a?(FunctionInvocation) && ["is defined", "get or else"].include?(invocation.function_name) &&
-          parent.expressions.first.equal?(child)
+        invocation.function_name if invocation.is_a?(FunctionInvocation) && parent.expressions.first.equal?(child)
       else
         false
       end
@@ -271,6 +268,12 @@ module BPM::FEEL
       if fn.instance_of?(Function)
         names = named_args.keys.map { |key| key.to_s.gsub(/\s+/, " ") }
         return named_arguments_mismatch(fn, names) unless (names - fn.params).empty?
+      end
+      if fn.is_a?(Builtins::AliasedBuiltin)
+        args = fn.bind_named(named_args)
+        return named_arguments_mismatch(fn, named_args.keys) unless args
+
+        return call_function(fn, *args)
       end
       return fn.call_named(named_args) if fn.is_a?(Function)
       return named_arguments_mismatch(fn, named_args.keys) unless fn.respond_to?(:parameters)
@@ -377,7 +380,7 @@ module BPM::FEEL
     end
 
     def builtin_returned_null(name, args, error)
-      return nil if name == "assert" # reports its own failure
+      return nil if error.nil? && BPM::FEEL.config.registry.nullable?(name, args)
       if args.any? { |arg| arg.nil? || (arg.is_a?(Array) && arg.include?(nil)) }
         return failure(Diagnostics.null_argument_reason(name)) { "Function '#{name}' returns null for a null argument" }
       end
@@ -563,11 +566,15 @@ module BPM::FEEL
     def eval(context = {})
       low_value = low.eval(context)
       high_value = high.eval(context)
-      # a null endpoint is not valid (as in feel-scala; the DMN TCK expects
-      # an unbounded range, e.g. `(null..10)` as `< 10`)
-      return nil if low_value.nil? || high_value.nil?
+      closed_start = start_token.text_value == "["
+      closed_end = end_token.text_value == "]"
+      if low_value.nil? || high_value.nil?
+        # In DMN 1.3 an open null endpoint represents an unbounded side.
+        return nil unless @open_null_boundary
+        return nil if (low_value.nil? && closed_start) || (high_value.nil? && closed_end)
+      end
 
-      BPM::FEEL::Range.build(low_value, high_value, start_token.text_value == "[", end_token.text_value == "]")
+      BPM::FEEL::Range.build(low_value, high_value, closed_start, closed_end)
     end
   end
 
@@ -584,7 +591,8 @@ module BPM::FEEL
       when "<=" then BPM::FEEL::Range.build(nil, value, false, true)
       when ">" then BPM::FEEL::Range.build(value, nil, false, false)
       when ">=" then BPM::FEEL::Range.build(value, nil, true, false)
-      when "=" then BPM::FEEL::Range.build(value, value, true, true)
+      when "=", "!="
+        UnaryRange.new(operator.text_value, value)
       end
     end
   end
@@ -964,8 +972,16 @@ module BPM::FEEL
     include PostfixOperation
 
     def apply(list, context)
-      # not a singleton list, as feel-scala does (the DMN TCK expects one)
-      return list_expected(list) unless list.is_a?(Array)
+      unless list.is_a?(Array)
+        return list_expected(list) if list.nil?
+
+        selector = evaluate_for(list, context)
+        return selector == 1 ? list : nil if selector.is_a?(Numeric)
+        return [list] if selector == true
+        return [] if selector == false
+
+        return boolean_expected(selector)
+      end
       return empty_list_result(context) if list.empty?
 
       first = evaluate_for(list.first, context)

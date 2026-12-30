@@ -11,17 +11,17 @@ module BPM::DMN
 
     # Select a matching local schema and vocabulary from the root namespace.
     # A model cannot switch versions by rebinding a prefix on a descendant.
-    Vocabulary = Data.define(:model, :diagram, :feel, :schema)
+    Vocabulary = Data.define(:model, :diagram, :feel, :schema, :version)
     VOCABULARIES = {
-      "DMN13.xsd" => %w[20191111 20191111],
-      "DMN14.xsd" => %w[20211108 20191111],
-      "DMN15.xsd" => %w[20230324 20230324],
-      "DMN16.xsd" => %w[20240513 20230324]
-    }.to_h do |file, (model, diagram)|
+      "DMN13.xsd" => %w[1.3 20191111 20191111],
+      "DMN14.xsd" => %w[1.4 20211108 20191111],
+      "DMN15.xsd" => %w[1.5 20230324 20230324],
+      "DMN16.xsd" => %w[1.6 20240513 20230324]
+    }.to_h do |file, (version, model, diagram)|
       schema = File.open(File.join(__dir__, "schema", file)) { |io| Nokogiri::XML::Schema(io) }
       base = "https://www.omg.org/spec/DMN"
       uri = "#{base}/#{model}/MODEL/".freeze
-      [uri, Vocabulary.new(uri, "#{base}/#{diagram}/DMNDI/".freeze, "#{base}/#{model}/FEEL/".freeze, schema)]
+      [uri, Vocabulary.new(uri, "#{base}/#{diagram}/DMNDI/".freeze, "#{base}/#{model}/FEEL/".freeze, schema, version)]
     end.freeze
     RESERVED = (VOCABULARIES.values.flat_map { |v| [v.model, v.diagram, v.feel] } +
       ["http://www.omg.org/spec/DMN/20180521/DI/", "http://www.omg.org/spec/DMN/20180521/DC/",
@@ -75,8 +75,9 @@ module BPM::DMN
         raise InvalidDefinition.new(error.message.strip, line: error.line)
       end
 
+      @expression_options = { options: @engine.expression_options, version: @vocabulary.version }.freeze
       @imports = {}
-      @types = Types.new({}, @imports)
+      @types = Types.new({}, @imports, @engine.strict)
       @model = Definitions.new(engine: @engine, types: @types, id: root["id"], name: root["name"],
         namespace: root["namespace"], exporter: root["exporter"], exporter_version: root["exporterVersion"],
         extensions: metadata(root))
@@ -331,7 +332,7 @@ module BPM::DMN
     def expression(node, location, unary: false, optional: false)
       klass = unary ? BPM::FEEL::UnaryTests : BPM::FEEL::LiteralExpression
       source = child(node, "text")&.content
-      value = klass.new(id: node["id"], text: source && @names.escape(source, @locals), options: @engine.expression_options)
+      value = klass.new(id: node["id"], text: source && @names.escape(source, @locals), **@expression_options)
       BPM::DMN.compile!(value, location) unless optional && value.text.blank?
       value
     end

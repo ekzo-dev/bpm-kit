@@ -126,6 +126,8 @@ module BPM::FEEL
             (gt(x.upper_bound, y.upper_bound) ||
               (eq(x.upper_bound, y.upper_bound) && (x.end_included || !y.end_included)))
         in [:range, :point]
+          return x.include?(y) if x.is_a?(UnaryRange)
+
           (lt(x.lower_bound, y) && gt(x.upper_bound, y)) ||
             (eq(x.lower_bound, y) && x.start_included) ||
             (eq(x.upper_bound, y) && x.end_included)

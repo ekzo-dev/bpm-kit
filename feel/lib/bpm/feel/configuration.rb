@@ -23,10 +23,21 @@ module BPM::FEEL
     # the system zone.
     attr_accessor :time_zone
 
-    # Enables the built-in functions that are Camunda extensions of FEEL
-    # (e.g. `uuid()`, `is blank()`, `to json()`, see
-    # FEEL::Builtins::CAMUNDA_EXTENSIONS). Default: true.
-    attr_accessor :camunda_extensions
+    attr_reader :registry
+
+    def extensions = registry.extensions
+
+    def extensions=(sets)
+      return if @registry && sets == extensions
+
+      @registry = Extensions::Registry.new(sets)
+    end
+
+    def use(extension)
+      return if extensions.include?(extension)
+
+      @registry = Extensions::Registry.new([extension], base: registry)
+    end
 
     attr_reader :expression_cache_size
 
@@ -34,7 +45,7 @@ module BPM::FEEL
       @functions = {}
       @strict = false
       @time_zone = nil
-      @camunda_extensions = true
+      self.extensions = []
       @expression_cache_size = DEFAULT_EXPRESSION_CACHE_SIZE
     end
 

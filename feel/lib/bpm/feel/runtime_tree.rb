@@ -46,22 +46,24 @@ module BPM::FEEL
       nil
     end
 
-    def to_runtime
-      self.class.new(input, interval).load_operands(self)
+    def to_runtime(version = DEFAULT_VERSION)
+      self.class.new(input, interval).load_operands(self, version)
     end
 
     protected
 
-    def load_operands(source)
+    def load_operands(source, version)
       OPERANDS[self.class]&.each do |field|
         child = source.public_send(field)
         # Bare tokens (operators, types and empty parameter lists) need only
         # their source span. Do not retain their grammar modules or parents.
-        operand = child.is_a?(Node) ? child.to_runtime : Treetop::Runtime::SyntaxNode.new(child.input, child.interval)
+        operand = child.is_a?(Node) ? child.to_runtime(version) : Treetop::Runtime::SyntaxNode.new(child.input, child.interval)
         instance_variable_set(:"@#{field}", operand)
       end
 
       case source
+      when RangeLiteral
+        @open_null_boundary = version == "1.3"
       when QualifiedName
         @head_name, *keys = source.path
         @path_keys = keys.map { |key| [key, key.to_sym] }
@@ -72,31 +74,31 @@ module BPM::FEEL
       when ContextEntry
         @key_value = source.key_value.freeze
       when ContextLiteral
-        @entries = source.entries.map(&:to_runtime)
+        @entries = source.entries.map { |node| node.to_runtime(version) }
         return Constant.context(self, @entries) || self
       when List
-        @expressions = source.expressions.map(&:to_runtime)
+        @expressions = source.expressions.map { |node| node.to_runtime(version) }
         return Constant.list(self, @expressions) || self
       when PositionalParameters
-        @expressions = source.expressions.map(&:to_runtime)
+        @expressions = source.expressions.map { |node| node.to_runtime(version) }
       when PositiveUnaryTests
-        @unary_tests = source.unary_tests.map(&:to_runtime)
+        @unary_tests = source.unary_tests.map { |node| node.to_runtime(version) }
       when ExpressionUnaryTest
         @contains_input_placeholder = source.contains_input_placeholder?
       when Disjunction, Conjunction
-        @operands = source.operands.map(&:to_runtime)
+        @operands = source.operands.map { |node| node.to_runtime(version) }
       when Addition, Multiplication
-        @operations = source.operations.map { |op, operand| [op, operand.to_runtime] }
+        @operations = source.operations.map { |op, operand| [op, operand.to_runtime(version)] }
       when Exponentiation
-        @exponents = source.exponents.map(&:to_runtime)
+        @exponents = source.exponents.map { |node| node.to_runtime(version) }
       when PostfixExpression
-        @operations = source.operations.map(&:to_runtime)
+        @operations = source.operations.map { |node| node.to_runtime(version) }
       when ForExpression, QuantifiedExpression
-        @iteration_contexts = source.iteration_contexts.map(&:to_runtime)
+        @iteration_contexts = source.iteration_contexts.map { |node| node.to_runtime(version) }
       when FunctionDefinition
         @parameters = source.parameters
       when NamedParameters
-        @parameters = source.parameters.map(&:to_runtime)
+        @parameters = source.parameters.map { |node| node.to_runtime(version) }
       when Parenthesized
         return @expr if @expr.is_a?(Constant)
       end
@@ -104,7 +106,7 @@ module BPM::FEEL
       # Compute parent-dependent diagnostics while the grammar is available.
       @diagnostic_interval = source.diagnostic_interval if source.is_a?(PostfixOperation)
       if source.is_a?(QualifiedName) || source.is_a?(FunctionInvocation) || source.is_a?(PathOperation)
-        @existence_check = source.existence_check?
+        @existence_check = Node.existence_check(source)
       end
       self
     end

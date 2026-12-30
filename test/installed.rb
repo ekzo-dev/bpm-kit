@@ -10,6 +10,12 @@ checks = {
     require "bpm/feel"
     abort if defined?(ActiveSupport) || defined?(BPM::BPMN) || defined?(BPM::DMN) || defined?(Nokogiri)
     abort unless BPM::FEEL.evaluate("amount * 2", variables: { amount: 21 }) == 42
+    abort if defined?(BPM::FEEL::Extensions::Camunda)
+    abort unless BPM::FEEL.config.extensions.empty?
+    require "bpm/feel/extensions/camunda"
+    abort unless BPM::FEEL.evaluate('is blank("")').nil?
+    BPM::FEEL.configure { |config| config.use(BPM::FEEL::Extensions::Camunda) }
+    abort unless BPM::FEEL.evaluate('is blank("")')
   RUBY
   "bpm-dmn" => <<~'RUBY',
     require "bpm/dmn"

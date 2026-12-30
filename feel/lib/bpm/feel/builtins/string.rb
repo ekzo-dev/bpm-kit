@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "securerandom"
-
 module BPM::FEEL
   module Builtins
     #
@@ -273,45 +271,6 @@ module BPM::FEEL
 
         regexp = StringHelpers.regexp(delimiter)
         regexp && StringHelpers.split(string, regexp)
-      },
-      "extract": ->(input, pattern) {
-        return unless StringHelpers.string?(input)
-
-        regexp = StringHelpers.regexp(pattern)
-        regexp && StringHelpers.each_match(input, regexp).map { |match| match[0] }
-      },
-      "trim": ->(string) {
-        return unless StringHelpers.string?(string)
-
-        # Like Java's String#trim: removes leading and trailing characters <= U+0020.
-        string.sub(/\A[\u0000- ]+/, "").sub(/[\u0000- ]+\z/, "")
-      },
-      # Not a standard FEEL function; kept for backward compatibility.
-      "strip": ->(string) {
-        return unless StringHelpers.string?(string)
-
-        string.strip
-      },
-      "uuid": -> {
-        SecureRandom.respond_to?(:uuid_v7) ? SecureRandom.uuid_v7 : SecureRandom.uuid
-      },
-      "to base64": ->(value) {
-        return unless StringHelpers.string?(value)
-
-        [value.encode("UTF-8")].pack("m0")
-      },
-      "from base64": ->(value) do
-        return unless StringHelpers.string?(value)
-
-        padded = value.length % 4 == 0 ? value : value + "=" * (4 - value.length % 4)
-        padded.unpack1("m0").force_encoding("UTF-8").scrub
-      rescue ArgumentError
-        nil
-      end,
-      "is blank": ->(string) {
-        return unless StringHelpers.string?(string)
-
-        string.match?(/\A[[:space:]]*\z/)
       },
     }.freeze
   end

@@ -5,7 +5,7 @@ module BPM::DMN
   Signature = Data.define(:parameters, :result)
 
   # Each model owns its declarations, including type references to imported models.
-  class Types < Data.define(:items, :imports)
+  class Types < Data.define(:items, :imports, :strict)
     BUILTINS = %w[Any Null number string boolean date time duration list context function range].concat(
       ["date and time", "days and time duration", "years and months duration"]).freeze
     ALIASES = { "dateTime" => "date and time", "dayTimeDuration" => "days and time duration",
@@ -42,6 +42,16 @@ module BPM::DMN
 
       owner, type = resolve(reference)
       owner.apply(type, value, location, convert)
+    end
+
+    # An expression that cannot produce its declared shape yields null in
+    # lenient mode. Input binding and allowedValues are always validated.
+    def coerce_result(value, reference, location)
+      coerce(value, reference, location)
+    rescue TypeMismatch
+      raise if strict || (strict.nil? && BPM::FEEL.config.strict)
+
+      nil
     end
 
     # Structural conformance ignores allowedValues. The domain is checked
@@ -84,7 +94,7 @@ module BPM::DMN
         end
         return value if VALUES.feel_instance_of?(value, type)
 
-        raise EvaluationError, "#{location} requires #{type}"
+        raise TypeMismatch, "#{location} requires #{type}"
       end
 
       if type.collection
@@ -101,11 +111,11 @@ module BPM::DMN
       return nil if value.nil?
       if type.components.any?
         value = value.to_h if value.is_a?(BPM::FEEL::Scope)
-        raise EvaluationError, "#{location} requires a context" unless value.is_a?(Hash)
+        raise TypeMismatch, "#{location} requires a context" unless value.is_a?(Hash)
         value = value.transform_keys(&:to_s)
         type.components.each do |component|
           key = component.name
-          raise EvaluationError, "#{location} is missing #{key}" unless value.key?(key)
+          raise TypeMismatch, "#{location} is missing #{key}" unless value.key?(key)
 
           value[key] = apply(component, value[key], "#{location}.#{key}", convert)
         end

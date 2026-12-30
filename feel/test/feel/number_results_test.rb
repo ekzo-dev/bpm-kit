@@ -35,6 +35,7 @@ module BPM::FEEL
     end
 
     it "should write all the digits in JSON" do
+      BPM::FEEL.config.use(Extensions::Camunda)
       _(evaluate("to json([0.5, 1 / 3])")).must_equal "[0.5,0.3333333333333333333333333333333333]"
       _(BPM::FEEL.to_json(evaluate("{a: 1 / 3}"))).must_equal '{"a":0.3333333333333333333333333333333333}'
       _(evaluate('from json("0.12345678901234567890")')).must_equal BigDecimal("0.1234567890123456789")

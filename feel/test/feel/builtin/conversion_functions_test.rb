@@ -290,6 +290,8 @@ module BPM::FEEL
     end
 
     describe "A from json() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "should convert a JSON object to a context" do
         _(evaluate(" from json(value) ", value: '{"a": 1, "b": 2}')).must_equal({ "a" => 1, "b" => 2 })
       end
@@ -326,6 +328,8 @@ module BPM::FEEL
     end
 
     describe "A to json() function" do
+      before { BPM::FEEL.config.use(Extensions::Camunda) }
+
       it "should convert a string value" do
         _(evaluate(' to json("hello") ')).must_equal '"hello"'
       end

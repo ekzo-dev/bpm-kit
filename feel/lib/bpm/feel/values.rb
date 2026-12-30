@@ -81,6 +81,9 @@ module BPM::FEEL
 
       if Temporal.temporal?(left) || Temporal.temporal?(right)
         Temporal.equal(left, right)
+      elsif left.is_a?(BPM::FEEL::Range) && right.is_a?(BPM::FEEL::Range)
+        left.class == right.class && left.start_included == right.start_included &&
+          left.end_included == right.end_included && feel_equal(left.start, right.start) && feel_equal(left.end, right.end)
       elsif left.is_a?(Array) && right.is_a?(Array)
         left.length == right.length && left.zip(right).all? { |l, r| feel_equal(l, r) }
       elsif (left.is_a?(Hash) || left.is_a?(Scope)) && (right.is_a?(Hash) || right.is_a?(Scope))

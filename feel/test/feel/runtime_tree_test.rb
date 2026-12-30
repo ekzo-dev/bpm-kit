@@ -94,6 +94,7 @@ module BPM::FEEL
     end
 
     it "preserves diagnostics, existence checks and evaluation order" do
+      BPM::FEEL.config.use(Extensions::Camunda)
       text = 'if is defined(a.b) then a.b else [{x: 1}][1].missing'
       compiled = BPM::FEEL.compile(text)
       warnings = []

@@ -123,7 +123,7 @@ module BPM::FEEL
       end
 
       def evaluate(text, variables)
-        BPM::FEEL.compile(text).evaluate(variables, @profile.feel_options)
+        BPM::FEEL.compile(text, version: "1.5").evaluate(variables, @profile.feel_options)
       end
 
       def expression_of(el)

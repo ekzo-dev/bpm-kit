@@ -81,13 +81,10 @@ module BPM::FEEL
       "round half down": ->(n, scale) {
         NumericHelpers.round(n, scale, :half_down)
       },
-      # The parameter can be named `number` or `n`.
-      "abs": ->(number = nil, n = nil) {
-        return unless number.nil? ^ n.nil?
-        value = number.nil? ? n : number
-        case value
-        when ->(v) { Temporal.duration?(v) } then Temporal.abs(value)
-        when Numeric then NumericHelpers.number(value)&.abs
+      "abs": ->(n) {
+        case n
+        when ->(v) { Temporal.duration?(v) } then Temporal.abs(n)
+        when Numeric then NumericHelpers.number(n)&.abs
         end
       },
       "modulo": ->(dividend, divisor) {
@@ -117,9 +114,6 @@ module BPM::FEEL
         number = NumericHelpers.number(number)
         return if number.nil?
         number % 2 == 0
-      },
-      "random number": -> {
-        rand
       },
     }.freeze
   end

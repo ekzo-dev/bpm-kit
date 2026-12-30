@@ -16,7 +16,7 @@ This gem implements a subset of FEEL (Friendly Enough Expression Language) as de
 
 FEEL expressions are parsed into an abstract syntax tree (AST) and then evaluated in a context. The context is a hash of variables and functions to be resolved inside the expression.
 
-Expressions are safe and side-effect free. They are deterministic, except for the functions that return the current time (`now()`, `today()`) or random values (the Camunda extensions `random number()` and `uuid()`). They are ideal for capturing business logic for storage in a database or embedded in DMN, BPMN, or Form documents for execution in a workflow engine.
+Expressions are safe and side-effect free. They are deterministic, except for the functions that return the current time (`now()`, `today()`) or random values (the optional functions `random number()` and `uuid()`). They are ideal for capturing business logic for storage in a database or embedded in DMN, BPMN, or Form documents for execution in a workflow engine.
 
 This project was inspired by these excellent libraries:
 
@@ -124,7 +124,21 @@ BPM::FEEL.evaluate(<<~FEEL)
 FEEL
 ```
 
-Names can't contain whitespace or reserved words (`and`, `or`, `in`, `then`, ...) unless they are escaped with backticks, e.g. `` `first name` ``. Names with whitespace are allowed for function names, parameter names and context keys.
+Variable and property references with spaces or reserved words need backticks.
+Function names, parameter names and context keys can contain spaces. A double-quoted
+value is a string literal.
+
+```ruby
+BPM::FEEL.compile('unit price')                       # raises BPM::FEEL::SyntaxError
+BPM::FEEL.evaluate('"unit price"')                    # => "unit price"
+BPM::FEEL.evaluate('{unit price: 5}.`unit price`')    # => 5
+price = BPM::FEEL.compile('`unit price` * qty')
+price.evaluate("unit price" => 5, "qty" => 3)        # => 15
+```
+
+This restriction keeps parsing independent of runtime data. It also applies
+to [variable references in Camunda](https://docs.camunda.io/docs/next/components/modeler/feel/language-guide/feel-variables/).
+The [DMN compiler](../dmn/README.md) can escape declared names before calling FEEL.
 
 To evaluate a unary tests:
 
@@ -167,6 +181,40 @@ LiteralExpression.new(text: 'sum([1, 2, 3])').function_names
 UnaryTests.new(text: '> speed - speed_limit').variable_names
 # => ["speed, speed_limit"]
 ```
+
+### FEEL versions
+
+`compile`, `compile_test`, `evaluate`, `test` and `AST.from_text` accept a DMN
+edition as `version:` (`"1.3"`, `"1.4"`, `"1.5"` or `"1.6"`, default `"1.6"`).
+A compiled expression keeps its version across evaluations. The version
+currently controls how a range handles a single open null endpoint. DMN 1.3
+treats that endpoint as unbounded. Later editions return null for the interval.
+The [strict mode](#strict-mode-and-warnings) option controls diagnostics.
+[Function extensions](#extensions) are configured separately.
+
+```ruby
+expr = BPM::FEEL.compile("(< 10) = (limit..10)", version: "1.3")
+expr.evaluate(limit: nil)                         # => true
+BPM::FEEL.evaluate("(null..10)", version: "1.5")  # => nil
+BPM::FEEL.evaluate("10[1]")                       # => 10
+BPM::FEEL.evaluate("10[item > 5]")                # => [10]
+BPM::FEEL.evaluate("10[false]")                   # => []
+BPM::FEEL.evaluate("abs(n: -3)")                  # => 3
+BPM::FEEL.evaluate("abs(number: -3)")             # => nil
+```
+
+* An index of 1 selects a non-null scalar. A boolean predicate returns a
+  singleton or empty list. A context also exposes its fields to the predicate.
+  See [DMN 1.3, table 68](https://www.omg.org/spec/DMN/1.3/PDF#page=146).
+* The standard [absolute value function](https://www.omg.org/spec/DMN/1.3/PDF#page=155)
+  takes one argument named `n`.
+* `context` requires unique keys. `context put` creates missing parents and
+  rejects paths through an existing scalar. `context merge` keeps its
+  last-entry-wins behavior.
+* Time and date-time comparisons use millisecond precision. Zoned times
+  compare by UTC time. Arithmetic, serialization and `is()` retain finer
+  precision and `is()` also distinguishes zone identities.
+* `(=10)` retains its unary operator and compares unequal to `[10..10]`.
 
 ### Errors
 
@@ -246,7 +294,7 @@ tests.test(5)  # => true
 tests.test(20) # => false
 ```
 
-`BPM::FEEL.evaluate` and `BPM::FEEL.test` use the same cache, so repeatedly evaluating the same text is cheap too. The cache is a thread-safe LRU cache keyed by the expression text; compiled expressions can be shared between threads. Its size is configurable (`0` disables it):
+`BPM::FEEL.evaluate` and `BPM::FEEL.test` use the same cache, so repeatedly evaluating the same text is cheap too. The thread-safe LRU cache uses both expression text and DMN version as its key. Threads can share compiled expressions. Its size is configurable (`0` disables it):
 
 ```ruby
 BPM::FEEL.configure do |config|
@@ -326,7 +374,8 @@ It raises `BPM::FEEL::SyntaxError` for invalid input and returns a new tree on e
 | `unary tests` | `tests` | `< 10, "A"` (unary tests only) |
 | `not` | `tests` | `not(1, 2)` (unary tests only) |
 | `any` | | `-` (unary tests only) |
-| `unary comparison` | `operator` (`< <= > >=`), `value` | `< 10` |
+| `unary comparison` | `operator` (`< <= > >= = !=`), `value` | `< 10` |
+| `unary range` | `operator` (`= !=`), `value` | `(= 10)`, `(!= 10)` |
 
 A unary test that is an expression (e.g. `"A"` or `? > 1` in `x in ("A", ? > 1)`) is represented by the expression itself: the input matches it if it is equal to its value, contained in its value (list or range), or, for an expression with `?`, if it is true.
 
@@ -355,7 +404,7 @@ expression.named_variables # => ["my var", "person.age"]
 expression.named_functions # => []
 ```
 
-A name called as a function (`f(x)`) may also be a variable holding a function; it is returned as a function. In a filter, a name may be an entry of the filtered contexts (`orders[total > 100]`): it is only known for a list of context literals, otherwise it is returned as a variable.
+A name called as a function (`f(x)`) may also be a variable holding a function; it is returned as a function. In a filter, a name may be an entry of the filtered contexts (`orders[total > 100]`): the analyzer recognizes fields of a context literal or a list of context literals. Other field names are returned as variables.
 
 `BPM::FEEL::AST.to_text` does the opposite: it builds the text of an expression or unary tests from a tree, e.g. one translated from another language. Trees with string keys (e.g. read from JSON) are accepted too:
 
@@ -424,9 +473,44 @@ The built-in functions of the DMN 1.5 standard:
 - [x] Temporal: `date`, `time`, `date and time`, `duration`, `years and months duration`, `now`, `today`, `day of week`, `day of year`, `week of year`, `month of year`
 - [x] Range: `range`, `before`, `after`, `meets`, `met by`, `overlaps`, `overlaps before`, `overlaps after`, `finishes`, `finished by`, `includes`, `during`, `starts`, `started by`, `coincides`
 
-#### Camunda extensions
+#### Extensions
 
-These functions are not part of the DMN standard. They are extensions of [Camunda](https://docs.camunda.io/docs/components/modeler/feel/builtin-functions/feel-built-in-functions-introduction/) (feel-scala), supported for compatibility with expressions written for Camunda / Zeebe (`strip` is kept for compatibility with earlier versions of this gem, see `trim`):
+By default FEEL loads only the standard functions. Register a set of additional
+functions at application startup. Each set implements `register(registry)`.
+
+```ruby
+require "bpm/feel"
+
+module MyFunctions
+  def self.register(registry)
+    registry.function("double amount", ->(amount) { amount * 2 })
+  end
+end
+
+BPM::FEEL.configure { |config| config.use(MyFunctions) }
+BPM::FEEL.evaluate("double amount(21)") # => 42
+```
+
+`config.use` adds a set once. A name collision with a standard function or
+another set rejects the entire registration. Assign `config.extensions = [MyFunctions]`
+to replace all sets or `config.extensions = []` to clear them. The configuration
+is process-wide. Compiled expressions resolve functions at evaluation time.
+The existing `config.functions` hash takes precedence over registered functions.
+
+##### Camunda function set
+
+To use expressions written for [Camunda](https://docs.camunda.io/docs/components/modeler/feel/builtin-functions/feel-built-in-functions-introduction/)
+or Zeebe, load and register the optional set included in `bpm-feel`.
+
+```ruby
+require "bpm/feel/extensions/camunda"
+BPM::FEEL.configure { |config| config.use(BPM::FEEL::Extensions::Camunda) }
+BPM::FEEL.evaluate('trim("  ok  ")') # => "ok"
+```
+
+The `require` only loads the module. Registration makes the following functions
+available and leaves the grammar and standard function semantics unchanged.
+`strip` retains the string trimming behavior of earlier gem versions.
 
 - Conversion: `from json`, `to json`
 - Boolean: `is defined`, `get or else`, `assert`
@@ -435,14 +519,6 @@ These functions are not part of the DMN standard. They are extensions of [Camund
 - List: `duplicate values`, `is empty`, `partition`
 - Context: `put`, `put all`
 - Temporal: `last day of month`
-
-They are enabled by default and can be disabled to allow only standard functions (they then evaluate to null, or raise `BPM::FEEL::EvaluationError` in strict mode):
-
-```ruby
-BPM::FEEL.configure do |config|
-  config.camunda_extensions = false
-end
-```
 
 ### Values
 
@@ -513,15 +589,19 @@ BPM::FEEL.evaluate("due + wait", variables: variables) # => #<Date: 2020-01-03>
 | date and time | `{"$feel": "date and time", "value": "2020-07-01T10:30:00@Europe/Berlin", "offset": "+02:00"}` (`offset` only for a zone id) |
 | durations | `{"$feel": "duration", "value": "P1Y2M"}` |
 | number that a Float can't represent exactly | `{"$feel": "number", "value": "0.3333333333333333333333333333333333"}` |
+| unary range | `{"$feel": "unary comparison", "operator": "=", "value": 10}` |
 | range | `{"$feel": "range", "start": ..., "end": ..., "start included": true, "end included": false}` |
 
 A context that contains the key `"$feel"` itself is escaped as `{"$feel": "context", "value": {...}}`. Functions can't be serialized (`BPM::FEEL::SerializationError`).
 
 ### Compatibility
 
-The behavior is verified against the test suite of [feel-scala](https://github.com/camunda/feel-scala) (Camunda), which is ported to `test/feel/interpreter` and `test/feel/builtin`. Only the cases specific to the JVM API (value mappers, Java beans, script engine) are not applicable.
+The regression tests in `test/feel/interpreter` and `test/feel/builtin` include
+cases ported from [feel-scala](https://github.com/camunda/feel-scala). Where
+implementations differ, the tests follow the [DMN semantics](#feel-versions)
+documented above. Tests of optional functions register their function set explicitly.
 
-The [DMN TCK](https://github.com/dmn-tck/tck) runner translates compliance level 2 and 3 models to FEEL. The default profile passes 3,282 of 3,407 cases. The diagnostic profile passes 3,213. Some cases require DMN features such as typed decisions, decision services and imports. See the [FEEL results](test/tck/README.md) and [comparison with the DMN engine](../dmn/test/tck/README.md#regression-checks-and-reports).
+The [DMN TCK](https://github.com/dmn-tck/tck) runner translates compliance level 2 and 3 models to FEEL. The default profile passes 3,306 of 3,407 cases. The diagnostic profile passes 3,244. Some cases require DMN features such as typed decisions, decision services and imports. See the [FEEL results](test/tck/README.md) and [comparison with the DMN engine](../dmn/test/tck/README.md#regression-checks-and-reports).
 
 ### Comments
 

@@ -4,6 +4,8 @@ require "test_helper"
 
 module BPM::FEEL
   describe "strict mode and warnings" do
+    before { BPM::FEEL.config.use(Extensions::Camunda) }
+
     CONTEXT = { "price" => 10, "qty" => nil, "name" => "abc", "list" => [1, 2], "empty" => [], "obj" => { "a" => 1 } }.freeze
 
     def lenient(text, variables = CONTEXT)
@@ -67,7 +69,7 @@ module BPM::FEEL
         "if name then 1 else 2" => :type_mismatch,
         "some x in list satisfies x" => :type_mismatch,
         "for x in price return x" => :type_mismatch,
-        "price[1]" => :type_mismatch,
+        "price[name]" => :type_mismatch,
         "[1, 2][item > name]" => :type_mismatch,
         "upper case(price)" => :invalid_argument,
         "string length(price)" => :invalid_argument,

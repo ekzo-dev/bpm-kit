@@ -24,6 +24,7 @@ require_relative "dmn/loader"
 module BPM::DMN
   class SyntaxError < BPM::FEEL::SyntaxError; end
   class EvaluationError < BPM::FEEL::EvaluationError; end
+  class TypeMismatch < EvaluationError; end
 
   class InvalidDefinition < SyntaxError
     attr_reader :line, :element_id, :namespace, :instruction

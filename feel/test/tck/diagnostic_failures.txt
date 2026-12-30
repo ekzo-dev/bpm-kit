@@ -17,7 +17,6 @@ compliance-level-2/0118-multi-priority-hitpolicy/0118-multi-priority-hitpolicy-t
 compliance-level-3/0021-singleton-list/0021-singleton-list-test-01#001  # FAILURE: decision2: expected "John", got ["John"] | decision4: expected "Bob", got ["Bob"]
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_0de87bf9-0269-40b1-b7ac-767ae9a99b89  # FAILURE: Person's description: Identifier `Person.Gender` not found. Did you mean Person.Gender?
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_20d7e21f-f58f-4a78-8074-a70cbf13de83  # FAILURE: Person's description: Identifier `Person.Gender` not found. Did you mean Person.Gender?
-compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01#007  # FAILURE: decision007: expected an evaluation error, got 1
 compliance-level-3/0051-feel-sqrt-function/0051-feel-sqrt-function-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
 compliance-level-3/0053-feel-log-function/0053-feel-log-function-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
 compliance-level-3/0053-feel-log-function/0053-feel-log-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got nil
@@ -49,30 +48,6 @@ compliance-level-3/0065-feel-disjunction/0065-feel-disjunction-test-01#008_b  # 
 compliance-level-3/0065-feel-disjunction/0065-feel-disjunction-test-01#008_c  # FAILURE: decision008_c: Expected a boolean but found "true"
 compliance-level-3/0065-feel-disjunction/0065-feel-disjunction-test-01#009_b  # FAILURE: decision009_b: Expected a boolean but found "true"
 compliance-level-3/0065-feel-disjunction/0065-feel-disjunction-test-01#009_c  # FAILURE: decision009_c: Expected a boolean but found 0
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_006  # FAILURE: list_006: Expected a list but found true
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_007  # FAILURE: list_007: Expected a list but found 100
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_008  # FAILURE: list_008: Expected a list but found "foo"
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_009  # FAILURE: list_009: Expected a list but found 2018-12-08
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_010  # FAILURE: list_010: Expected a list but found 10:30:12
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_011  # FAILURE: list_011: Expected a list but found 2018-12-08T00:00:00
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_012  # FAILURE: list_012: Expected a list but found P1D
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_013  # FAILURE: list_013: Expected a list but found P1Y
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#list_014  # FAILURE: list_014: Expected a list but found {a:"foo"}
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#time_005  # FAILURE: time_005: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#datetime_003_a  # FAILURE: datetime_003_a: expected true, got false
-compliance-level-3/0068-feel-equality/0068-feel-equality-test-01#range_010  # FAILURE: range_010: expected false, got true
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#012  # FAILURE: decision012: Expected a list but found true
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#013  # FAILURE: decision013: Expected a list but found true
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#014  # FAILURE: decision014: Expected a list but found 100
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#015  # FAILURE: decision015: Expected a list but found 100
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#016  # FAILURE: decision016: Expected a list but found "foo"
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#017  # FAILURE: decision017: Expected a list but found "foo"
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#018  # FAILURE: decision018: Expected a list but found true
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#019  # FAILURE: decision019: Expected a list but found 100
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#020  # FAILURE: decision020: Expected a list but found "foo"
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#021  # FAILURE: decision021: Expected a list but found true
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#022  # FAILURE: decision022: Expected a list but found 100
-compliance-level-3/0069-feel-list/0069-feel-list-test-01#023  # FAILURE: decision023: Expected a list but found "foo"
 compliance-level-3/0069-feel-list/0069-feel-list-test-01#031  # FAILURE: decision031: Identifier y not found.
 compliance-level-3/0069-feel-list/0069-feel-list-test-01#032  # FAILURE: decision032: Identifier y not found.
 compliance-level-3/0069-feel-list/0069-feel-list-test-01#033  # FAILURE: decision033: No context entry found with key 'y'.
@@ -112,8 +87,6 @@ compliance-level-3/0076-feel-external-java/0076-feel-external-java-test-01#varar
 compliance-level-3/0077-feel-nan/0077-feel-nan-test-01#decision_001  # FAILURE: decision_001: Can't divide 0 by zero
 compliance-level-3/0078-feel-infinity/0078-feel-infinity-test-01#decision_001  # FAILURE: decision_001: Can't divide 1 by zero
 compliance-level-3/0078-feel-infinity/0078-feel-infinity-test-01#decision_002  # FAILURE: decision_002: Can't divide -1 by zero
-compliance-level-3/0080-feel-getvalue-function/0080-feel-getvalue-function-test-01#decision_008  # FAILURE: decision_008: expected an evaluation error, got nil
-compliance-level-3/0081-feel-getentries-function/0081-feel-getentries-function-test-01#decision_006  # FAILURE: decision_006: expected an evaluation error, got nil
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01#decision_001  # FAILURE: decision_001: expected an evaluation error, got 2
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01#decision_003  # FAILURE: decision_003: expected an evaluation error, got [1, 2, "foo"]
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01#decision_005  # FAILURE: decision_005: expected an evaluation error, got {"name" => "foo"}
@@ -173,10 +146,6 @@ compliance-level-3/0093-feel-at-literals/0093-feel-at-literals-test-01#test_001 
 compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
 compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got nil
 compliance-level-3/1131-feel-function-invocation/1131-feel-function-invocation-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
-compliance-level-3/1145-feel-context-function/1145-feel-context-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got {"a" => 2}
-compliance-level-3/1146-feel-context-put-function/1146-feel-context-put-function-test-01#011  # FAILURE: decision011: expected an evaluation error, got nil
-compliance-level-3/1146-feel-context-put-function/1146-feel-context-put-function-test-01#nested008  # FAILURE: nested008: expected an evaluation error, got nil
-compliance-level-3/1146-feel-context-put-function/1146-feel-context-put-function-test-01#nested009  # FAILURE: nested009: expected an evaluation error, got {"x" => 1, "y" => {"a" => {"b" => {"c" => 2}}}}
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#001  # FAILURE: To Singleton List: expected ["abc"], got "abc"
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#002  # FAILURE: From Singleton List: expected "abc", got ["abc"]
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#002_a  # FAILURE: From Singleton List Error: expected nil, got ["abc", "bcd"]

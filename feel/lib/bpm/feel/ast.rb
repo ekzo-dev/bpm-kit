@@ -42,8 +42,9 @@ module BPM::FEEL
     #   #      left: { type: "name", path: ["age"] }, right: { type: "number", value: 18 } }
     #
     # Raises FEEL::SyntaxError if the text is not valid.
-    def from_text(text, unary_tests: false)
-      (unary_tests ? BPM::FEEL.compile_test(text) : BPM::FEEL.compile(text)).tree.to_ast
+    def from_text(text, unary_tests: false, version: DEFAULT_VERSION)
+      expression = unary_tests ? BPM::FEEL.compile_test(text, version: version) : BPM::FEEL.compile(text, version: version)
+      expression.tree.to_ast
     end
 
     # Builds the text of an expression or unary tests from an AST as returned
@@ -71,7 +72,7 @@ module BPM::FEEL
 
     # The names of the functions an AST invokes, except the functions defined
     # in the expression. With `builtins: false`, without the built-in
-    # functions (see `config.camunda_extensions`).
+    # functions and registered extensions.
     #
     #   FEEL::AST.functions(FEEL::AST.from_text("decimal(discount(x), 2)"), builtins: false)
     #   # => ["discount"]
@@ -192,8 +193,7 @@ module BPM::FEEL
       when "<=" then AST.range(nil, value, false, true)
       when ">" then AST.range(value, nil, false, false)
       when ">=" then AST.range(value, nil, true, false)
-      when "=" then AST.range(value, value, true, true)
-      when "!=" then { type: "unary comparison", operator: "!=", value: value }
+      when "=", "!=" then { type: "unary range", operator: operator.text_value, value: value }
       end
     end
   end
