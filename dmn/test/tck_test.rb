@@ -32,10 +32,11 @@ class DmnTckTest < Minitest::Test
     end
   end
 
-  # Calculated from the two upstream archives, including imported models.
+  # Calculated from the upstream corpora, including imported models.
   def test_pinned_corpora_preserve_original_bytes
     {
       "1.3" => "cc75041b6444bf94c7f58c409e459bd172e519e7f214a02d29255cd5faa1ab11",
+      "1.4" => "6729de222a99e4c35b26dcef2dbfedc9745ab1a8e58a9138b1b3efd735a83439",
       "1.5" => "f35c7a65a87064b2bd54d718a8ba905053bb7ac6a2ca667f2b30eb46116fce78"
     }.each do |version, expected|
       digest = Digest::SHA256.new
@@ -46,7 +47,7 @@ class DmnTckTest < Minitest::Test
     end
   end
 
-  def test_real_tables_in_both_suites
+  def test_real_tables_in_all_suites
     TCK::Suite::VERSIONS.each do |version|
       results = TCK::Suite.new(version, filter: "0111-first").run
       assert_equal %w[001 002 003], results.map(&:id)

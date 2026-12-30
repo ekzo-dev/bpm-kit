@@ -624,15 +624,30 @@ module BPM::FEEL
     # Properties
     #
 
-    def property(value, name)
+    # DMN 1.6, tables 66–67. Local times are measured from local midnight.
+    # Treat a date or unzoned date-time as a UTC wall clock, independent of
+    # the system time zone. Keep fractional seconds in decimal form.
+    def numeric_value(value)
+      case kind(value)
+      when :date then Time.utc(value.year, value.month, value.day).to_i
+      when :date_time then to_number(value.is_a?(LocalDateTime) ? value.time.to_r : value.to_r)
+      when :time then to_number(value.is_a?(ZonedTime) ? value.local_time.seconds : value.seconds)
+      when :years_months_duration then total_months(value)
+      when :days_time_duration then to_number(total_seconds(value))
+      end
+    end
+
+    def property(value, name, version = DEFAULT_VERSION)
       value = normalize(value)
+      return numeric_value(value) if name == "value" && version == "1.6"
+
       case kind(value)
       when :date
         date_property(value, name)
       when :date_time
-        date_property(value, name) || time_property(value, name)
+        date_property(value, name) || time_property(value, name, version)
       when :time
-        time_property(value, name)
+        time_property(value, name, version)
       when :years_months_duration
         months = total_months(value)
         sign = months.negative? ? -1 : 1
@@ -641,9 +656,11 @@ module BPM::FEEL
         when "months" then months.abs % 12 * sign
         end
       when :days_time_duration
-        seconds = total_seconds(value).to_i
+        seconds = total_seconds(value)
         sign = seconds.negative? ? -1 : 1
-        seconds = seconds.abs
+        return to_number(seconds.abs % 60 * sign) if name == "seconds" && version == "1.6"
+
+        seconds = seconds.abs.to_i
         case name
         when "days" then seconds / 86_400 * sign
         when "hours" then seconds / 3600 % 24 * sign
@@ -662,11 +679,16 @@ module BPM::FEEL
       end
     end
 
-    def time_property(value, name)
+    def time_property(value, name, version = DEFAULT_VERSION)
       case name
       when "hour" then value.hour
       when "minute" then value.min
-      when "second" then value.sec
+      when "second"
+        return value.sec unless version == "1.6"
+
+        clock = value.is_a?(ZonedTime) ? value.local_time : value
+        fraction = clock.is_a?(Time) ? clock.subsec : clock.fraction
+        fraction.zero? ? clock.sec : to_number(clock.sec + fraction)
       when "time offset"
         if value.is_a?(ZonedTime) || absolute_date_time?(value)
           days_time_duration(value.utc_offset)

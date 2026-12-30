@@ -48,9 +48,10 @@ bundle exec ruby examples/ekzo.rb
 
 The suites run in separate processes to detect unintended dependencies.
 [`rake tck:feel`](feel/test/tck/README.md) translates the models to FEEL.
-[`rake tck:dmn`](dmn/test/tck/README.md) compiles the original DMN 1.3 and 1.5
+[`rake tck:dmn`](dmn/test/tck/README.md) compiles the original DMN 1.3, 1.4 and 1.5
 XML and checks the public decision API. Both use the same scoring rules with
-independent baselines. `rake tck` checks values by default. Set
+independent baselines. [DMN 1.6](dmn/CONFORMANCE.md) has separate XML and FEEL
+regression tests. `rake tck` checks values by default. Set
 `TCK_PROFILE=diagnostic` for strict evaluation and error checks. Each profile
 includes known gaps. Set `STRICT=1` to require every selected case to pass.
 `rake tck:compare` compares FEEL and DMN 1.5 results by test file and case ID.

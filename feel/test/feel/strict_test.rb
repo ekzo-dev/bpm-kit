@@ -56,6 +56,18 @@ module BPM::FEEL
         "nope(price)" => :unknown_function,
         "price(1)" => :unknown_function,
         "substring(name)" => :arguments,
+        "product()" => :arguments,
+        "log(0)" => :invalid_argument,
+        "log(-1)" => :invalid_argument,
+        "median()" => :arguments,
+        "stddev()" => :arguments,
+        "min()" => :arguments,
+        "null()" => :type_mismatch,
+        '@"foo"' => :invalid_argument,
+        '@"2026-02-31"' => :invalid_argument,
+        'for i in ["a".."z"] return i' => :invalid_argument,
+        "for i in [2..1] return i" => :invalid_argument,
+        'max([@"10:00:00", @"11:00:00Z"])' => :invalid_argument,
         "(function(x) x)(1, 2)" => :arguments,
         "(function(x) x)(y: 1)" => :arguments,
         "name + 1" => :type_mismatch,
@@ -123,7 +135,10 @@ module BPM::FEEL
         _(strict_error("obj.b").message).must_equal "Identifier obj.b not found. Did you mean obj.a?"
         _(strict_error("{a: 1}.b").expression).must_equal "{a: 1}.b"
         _(strict_error("name.x").message).must_equal %(No property 'x' of "abc")
-        _(strict_error('date("2020-01-01").hour').message).must_equal "No property 'hour' of 2020-01-01. Available properties: year, month, day, weekday"
+        source = 'date("2020-01-01").hour'
+        legacy = _ { BPM::FEEL.evaluate(source, version: "1.5", strict: true) }.must_raise BPM::FEEL::EvaluationError
+        _(legacy.message).must_equal "No property 'hour' of 2020-01-01. Available properties: year, month, day, weekday"
+        _(strict_error(source).message).must_equal "#{legacy.message}, value"
         _(strict_error("assert(price, price < 5)").expression).must_equal "assert(price, price < 5)"
       end
 

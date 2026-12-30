@@ -265,6 +265,7 @@ grammar FEEL
 
   rule postfix_operation
     __ "[" __ filter_expression:expression __ "]" <FilterOperation> /
+    __ "..." __ property:property_name <DescendantOperation> /
     __ "." __ property:property_name <PathOperation> /
     "(" __ params:parameters? __ ")" <InvocationOperation>
   end
@@ -362,6 +363,14 @@ grammar FEEL
   rule range_literal
     start_token:("(" / "]" / "[") __ low:endpoint __ ".." __ high:endpoint __ end_token:(")" / "[" / "]") <RangeLiteral> /
     operator:unary_operator __ endpoint <OpenRangeLiteral>
+  end
+
+  # Rule 66. Only the string argument to range() can omit an endpoint.
+  # The missing side must be open.
+  rule range_string
+    start_token:("(" / "]") __ ".." __ high:endpoint __ end_token:(")" / "[" / "]") /
+    start_token:("(" / "]" / "[") __ low:endpoint __ ".." __ end_token:(")" / "[") /
+    range_literal
   end
 
   #

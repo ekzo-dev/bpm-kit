@@ -74,6 +74,15 @@ module BPM::FEEL
         end
       end
 
+      def date_time_with_zone(date, time, timezone)
+        return unless time.is_a?(LocalTime) && timezone.is_a?(String)
+        if timezone.match?(/\A[+-]/)
+          return unless timezone.match?(/\A[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00)\z/)
+        end
+        local = combine_date_and_time(date, time)
+        with_time_zone(local, timezone) if local
+      end
+
       def combine_date_and_time(from, time)
         from = Temporal.normalize(from)
         return unless Temporal.date?(from) || Temporal.date_time?(from)

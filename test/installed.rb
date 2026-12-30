@@ -10,6 +10,8 @@ checks = {
     require "bpm/feel"
     abort if defined?(ActiveSupport) || defined?(BPM::BPMN) || defined?(BPM::DMN) || defined?(Nokogiri)
     abort unless BPM::FEEL.evaluate("amount * 2", variables: { amount: 21 }) == 42
+    abort unless BPM::FEEL.evaluate("{a: {n: round half up(5.5)}}...n") == [6]
+    abort unless BPM::FEEL.evaluate("round half up(5.5)", version: "1.5").nil?
     abort if defined?(BPM::FEEL::Extensions::Camunda)
     abort unless BPM::FEEL.config.extensions.empty?
     require "bpm/feel/extensions/camunda"
@@ -24,7 +26,17 @@ checks = {
     model = engine.compile(File.read("dmn/test/fixtures/files/dinner.dmn"))
     result = model.evaluate("dish_decision", variables: { season: "Spring", guests: 7 })
     abort unless result.fetch("dish") == "Steak"
+    current = engine.compile(<<~XML)
+      <definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" name="Sample" namespace="urn:sample">
+        <decision name="result" id="d">
+          <literalExpression><text>number(5) + duration("P1Y").value</text></literalExpression>
+        </decision>
+      </definitions>
+    XML
+    abort unless current.evaluate("d") == 17
     require_relative "dmn/test/tck/suite"
+    equality = BPM::DMN::TCK::Suite.new("1.4", filter: "0068-feel-equality").run
+    abort unless equality.any? && equality.all?(&:success?)
     { "0111-first" => 3, "0085-decision-services" => 20, "1159-prefix-imports-test-16" => 1 }.each do |filter, count|
       results = BPM::DMN::TCK::Suite.new("1.5", filter: filter).run
       abort unless results.size == count && results.all?(&:success?)

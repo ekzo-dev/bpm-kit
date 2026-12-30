@@ -8,10 +8,10 @@ module BPM::FEEL
   # access. Mixed into the AST nodes.
   #
   module Values
-    def access_property(result, property_name)
+    def access_property(result, property_name, version = DEFAULT_VERSION)
       case result
       when ->(value) { Temporal.temporal?(value) }
-        Temporal.property(result, property_name)
+        Temporal.property(result, property_name, version)
       when BPM::FEEL::Range
         case property_name
         when "start" then result.start

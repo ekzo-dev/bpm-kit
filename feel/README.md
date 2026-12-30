@@ -12,7 +12,7 @@ raise unless BPM::FEEL.evaluate("amount * 2", variables: { amount: 21 }) == 42
 
 A light-weight FEEL expression evaluator ruby gem.
 
-This gem implements a subset of FEEL (Friendly Enough Expression Language) as defined in the [DMN 1.3 specification](https://www.omg.org/spec/DMN/1.3/PDF) with some additional extensions.
+This gem implements a subset of FEEL (Friendly Enough Expression Language) for [DMN editions 1.3 through 1.6](#feel-versions) with optional [function extensions](#extensions).
 
 FEEL expressions are parsed into an abstract syntax tree (AST) and then evaluated in a context. The context is a hash of variables and functions to be resolved inside the expression.
 
@@ -186,9 +186,10 @@ UnaryTests.new(text: '> speed - speed_limit').variable_names
 
 `compile`, `compile_test`, `evaluate`, `test` and `AST.from_text` accept a DMN
 edition as `version:` (`"1.3"`, `"1.4"`, `"1.5"` or `"1.6"`, default `"1.6"`).
-A compiled expression keeps its version across evaluations. The version
-currently controls how a range handles a single open null endpoint. DMN 1.3
-treats that endpoint as unbounded. Later editions return null for the interval.
+A compiled expression keeps its version across evaluations. DMN 1.3 and 1.4
+treat a single open null endpoint as unbounded. DMN 1.5 and 1.6 return null
+for that interval. A missing open endpoint in a range string, as in
+`range("[2..)")`, is different from an explicit null.
 The [strict mode](#strict-mode-and-warnings) option controls diagnostics.
 [Function extensions](#extensions) are configured separately.
 
@@ -202,6 +203,32 @@ BPM::FEEL.evaluate("10[false]")                   # => []
 BPM::FEEL.evaluate("abs(n: -3)")                  # => 3
 BPM::FEEL.evaluate("abs(number: -3)")             # => nil
 ```
+
+[DMN 1.6](https://www.omg.org/spec/DMN/1.6/PDF#page=151) adds the following
+behavior for expressions compiled with `version: "1.6"`.
+
+* `number(5)` returns `5`. The four `round up`, `round down`, `round half up`
+  and `round half down` functions default to scale zero. Passing `null`
+  explicitly still produces null.
+* `date and time(date, time, timezone)` takes an unzoned time and an offset
+  or IANA identifier. The numeric `time` constructor truncates fractional
+  components. Parse a string to retain fractional seconds.
+* Temporal `.value` returns seconds for times, dates, date-times and day-time
+  durations, and months for year-month durations. Times use local midnight.
+  Dates and unzoned date-times use UTC for the epoch calculation. The `.second`
+  and `.seconds` properties preserve fractional seconds.
+* `document...key` visits a context in entry order, including nested contexts
+  inside lists. It returns a list of matching values. Use backticks for
+  multi-word property names. Earlier editions reject this syntax at compile time.
+
+```ruby
+BPM::FEEL.evaluate("round half up(5.5)")                 # => 6
+BPM::FEEL.evaluate("round half up(5.5)", version: "1.5") # => nil
+BPM::FEEL.evaluate('duration("P1Y1M").value')            # => 13
+BPM::FEEL.evaluate("{ a: { b: { b: 1 } } }...b")         # => [{"b"=>1}, 1]
+```
+
+Other shared semantics include the following.
 
 * An index of 1 selects a non-null scalar. A boolean predicate returns a
   singleton or empty list. A context also exposes its fields to the predicate.
@@ -354,6 +381,7 @@ It raises `BPM::FEEL::SyntaxError` for invalid input and returns a new tree on e
 | `name` | `path` (names of a qualified name) | `person.address.city` |
 | `input` | | `?` |
 | `path` | `value`, `property` | `a[1].b` |
+| `descendant` | `value`, `property` | `a...b` (1.6) |
 | `filter` | `value`, `filter` | `items[price > 10]` |
 | `arithmetic` | `operator` (`+ - * / **`), `left`, `right` | `a + b * 2` |
 | `negation` | `value` | `-x` |
@@ -436,6 +464,7 @@ The text is canonical (`BPM::FEEL::AST.from_text(BPM::FEEL::AST.to_text(ast)) ==
 
 - [x] Literal
 - [x] Path
+- [x] Descendant lookup (1.6)
 - [x] Arithmetic
 - [x] Comparison
 - [x] Function Invocation
@@ -462,7 +491,7 @@ The text is canonical (`BPM::FEEL::AST.from_text(BPM::FEEL::AST.to_text(ast)) ==
 
 ### Built-in Functions
 
-The built-in functions of the DMN 1.5 standard:
+The following groups include the [DMN 1.6 signatures](#feel-versions).
 
 - [x] Conversion: `string`, `number`
 - [x] Boolean: `not`, `is`
@@ -601,7 +630,7 @@ cases ported from [feel-scala](https://github.com/camunda/feel-scala). Where
 implementations differ, the tests follow the [DMN semantics](#feel-versions)
 documented above. Tests of optional functions register their function set explicitly.
 
-The [DMN TCK](https://github.com/dmn-tck/tck) runner translates compliance level 2 and 3 models to FEEL. The default profile passes 3,306 of 3,407 cases. The diagnostic profile passes 3,244. Some cases require DMN features such as typed decisions, decision services and imports. See the [FEEL results](test/tck/README.md) and [comparison with the DMN engine](../dmn/test/tck/README.md#regression-checks-and-reports).
+The [DMN TCK](https://github.com/dmn-tck/tck) runner translates compliance level 2 and 3 models to FEEL. The default profile passes 3,306 of 3,407 cases. The diagnostic profile passes 3,258. Some cases require DMN features such as typed decisions, decision services and imports. See the [FEEL results](test/tck/README.md) and [comparison with the DMN engine](../dmn/test/tck/README.md#regression-checks-and-reports).
 
 ### Comments
 

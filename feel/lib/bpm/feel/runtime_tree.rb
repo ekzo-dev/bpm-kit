@@ -20,7 +20,7 @@ module BPM::FEEL
       ArithmeticNegation => [:operand], Parenthesized => [:expr],
       FunctionDefinition => [:body], IterationContext => [:variable, :domain],
       ForExpression => [:body], QuantifiedExpression => [:quantifier, :condition],
-      PostfixExpression => [:head], PathOperation => [:property],
+      PostfixExpression => [:head], PathOperation => [:property], DescendantOperation => [:property],
       FilterOperation => [:filter_expression], InvocationOperation => [:params],
       FunctionInvocation => [:fn_name, :params], NamedParameter => [:parameter_name, :value],
       AtLiteral => [:string_literal], ContextEntry => [:value]
@@ -61,9 +61,16 @@ module BPM::FEEL
         instance_variable_set(:"@#{field}", operand)
       end
 
+      if source.is_a?(QualifiedName) || source.is_a?(FunctionInvocation) || source.is_a?(PathOperation)
+        @standard_version = version
+        @existence_check = Node.existence_check(source)
+      end
+
       case source
+      when DescendantOperation
+        raise SyntaxError, "Descendant expressions require DMN 1.6" unless version == "1.6"
       when RangeLiteral
-        @open_null_boundary = version == "1.3"
+        @open_null_boundary = %w[1.3 1.4].include?(version)
       when QualifiedName
         @head_name, *keys = source.path
         @path_keys = keys.map { |key| [key, key.to_sym] }
@@ -105,9 +112,6 @@ module BPM::FEEL
 
       # Compute parent-dependent diagnostics while the grammar is available.
       @diagnostic_interval = source.diagnostic_interval if source.is_a?(PostfixOperation)
-      if source.is_a?(QualifiedName) || source.is_a?(FunctionInvocation) || source.is_a?(PathOperation)
-        @existence_check = Node.existence_check(source)
-      end
       self
     end
 

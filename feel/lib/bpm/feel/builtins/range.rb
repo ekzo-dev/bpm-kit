@@ -184,13 +184,24 @@ module BPM::FEEL
     def self.parse_range(text)
       return unless text.is_a?(String)
 
-      node = BPM::FEEL::Parser.parse(text.strip, root: :range_literal)
-      return unless node.is_a?(BPM::FEEL::RangeLiteral) && literal_endpoint?(node.low) && literal_endpoint?(node.high)
+      node = BPM::FEEL::Parser.parse(text.strip, root: :range_string)
+      return unless node.respond_to?(:start_token)
 
-      value = node.eval(BPM::FEEL::RootScope.build({}))
-      return unless value.is_a?(BPM::FEEL::Range) && !value.start.nil? && !value.end.nil?
+      # A missing endpoint is distinct from an invalid or null literal.
+      if node.respond_to?(:low)
+        return unless literal_endpoint?(node.low)
+        low = node.low.eval
+        return if low.nil?
+      end
+      if node.respond_to?(:high)
+        return unless literal_endpoint?(node.high)
+        high = node.high.eval
+        return if high.nil?
+      end
 
-      BPM::FEEL::Range.compare_values(value.start, value.end)&.<=(0) ? value : nil
+      value = BPM::FEEL::Range.build(low, high, node.start_token.text_value == "[", node.end_token.text_value == "]")
+      return value if low.nil? || high.nil?
+      value if value && BPM::FEEL::Range.compare_values(low, high)&.<=(0)
     rescue BPM::FEEL::SyntaxError, BPM::FEEL::EvaluationError
       nil
     end

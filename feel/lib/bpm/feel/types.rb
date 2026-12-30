@@ -41,13 +41,20 @@ module BPM::FEEL
           context.key?(name) && (context[name].nil? || check(context[name], entry_type, values))
         end
       when "function"
-        function?(value) && (type.params.nil? || arity(value).nil? || arity(value) == type.params.size)
+        function?(value) && (type.params.nil? || accepts_arity?(value, type.params.size))
       else values.feel_instance_of?(value, type.name)
       end
     end
 
     def function?(value)
       value.is_a?(Function) || value.is_a?(Proc) || value.is_a?(Method)
+    end
+
+    def accepts_arity?(function, count)
+      return function.accepts_arity?(count) if function.is_a?(Function)
+
+      expected = arity(function)
+      expected.nil? || count == expected
     end
 
     def arity(function)

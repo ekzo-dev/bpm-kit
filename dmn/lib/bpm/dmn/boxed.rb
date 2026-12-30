@@ -76,13 +76,18 @@ module BPM::DMN
     Invocation = Data.define(:callee, :bindings, :builtin) do
       def evaluate(scope)
         fn = if builtin && !scope.key?(builtin)
-          BPM::FEEL::RootScope.function(builtin)
+          BPM::FEEL::RootScope.function(builtin, callee.version)
         else
           callee.evaluate(scope)
         end
         raise EvaluationError, "Invocation requires a function" unless BPM::FEEL::Types.function?(fn)
 
         arguments = bindings.transform_values { |entry| entry.evaluate(scope) }
+        if fn.is_a?(BPM::FEEL::Builtins::AliasedBuiltin)
+          args = fn.bind_named(arguments)
+          raise EvaluationError, "No matching signature for #{builtin}" unless args
+          return fn.call(*args)
+        end
         return fn.call_named(arguments) if fn.respond_to?(:call_named)
 
         params = fn.parameters.map { |_kind, key| key.to_s.tr("_", " ") }

@@ -4,6 +4,8 @@ module BPM::FEEL
   class Node < Treetop::Runtime::SyntaxNode
     include Values
 
+    def standard_version = @standard_version || DEFAULT_VERSION
+
     # Whether the subtree uses the input value `?` (memoized: the tree is
     # immutable once parsed).
     def contains_input_placeholder?
@@ -164,6 +166,8 @@ module BPM::FEEL
       range: ["start", "end", "start included", "end included"],
     }.freeze
 
+    TEMPORAL_PROPERTIES = PROPERTIES.except(:range).transform_values { |keys| (keys + ["value"]).freeze }.freeze
+
     # The entry of a context with the key, or MISSING.
     def context_entry(context, key, symbol)
       context.is_a?(Scope) ? context.lookup(key, symbol) : Scope.hash_lookup(context, key, symbol)
@@ -187,10 +191,11 @@ module BPM::FEEL
 
         full_name ? unknown_name(:no_context_entry, full_name, {}) : missing_entry(name, value)
       else
-        result = access_property(value, name)
+        result = access_property(value, name, standard_version)
         return result unless result.nil?
 
-        properties = PROPERTIES[value.is_a?(BPM::FEEL::Range) ? :range : type_kind(value)]
+        kind = value.is_a?(BPM::FEEL::Range) ? :range : type_kind(value)
+        properties = standard_version == "1.6" && kind != :range ? TEMPORAL_PROPERTIES[kind] : PROPERTIES[kind]
         return nil if properties&.include?(name)
 
         failure(:not_a_context) do
@@ -251,7 +256,7 @@ module BPM::FEEL
       if fn.is_a?(Function) && expression.is_a?(QualifiedName) && expression.simple?
         name = expression.path.first
         unless context.key?(name)
-          reference = RootScope.function(name)
+          reference = RootScope.function(name, expression.standard_version)
           return reference if reference && fn.calls_parameter?(parameter)
         end
       end
@@ -299,7 +304,7 @@ module BPM::FEEL
     end
 
     def arity_matches?(fn, count)
-      return count == fn.params.length if fn.is_a?(Function)
+      return fn.accepts_arity?(count) if fn.is_a?(Function)
       return true unless fn.respond_to?(:lambda?) && fn.lambda?
 
       arity = fn.arity
@@ -569,7 +574,7 @@ module BPM::FEEL
       closed_start = start_token.text_value == "["
       closed_end = end_token.text_value == "]"
       if low_value.nil? || high_value.nil?
-        # In DMN 1.3 an open null endpoint represents an unbounded side.
+        # In DMN 1.3 and 1.4 an open null endpoint represents an unbounded side.
         return nil unless @open_null_boundary
         return nil if (low_value.nil? && closed_start) || (high_value.nil? && closed_end)
       end
@@ -650,8 +655,12 @@ module BPM::FEEL
 
       current, *rest = contexts
       items = current.domain.eval(context)
-      items = range_items(items) if items.is_a?(BPM::FEEL::Range)
-      return list_expected(items) || false unless items.is_a?(Array)
+      if items.is_a?(BPM::FEEL::Range)
+        items = range_items(items)
+        return failure(:invalid_argument) { "Expected an ascending integer or date range" } unless items
+      elsif !items.is_a?(Array)
+        return list_expected(items)
+      end
 
       variable_name = current.variable.eval
       items.each do |item|
@@ -965,6 +974,39 @@ module BPM::FEEL
     end
   end
 
+  # Rule 68. Walk each branch in entry order. Shared subcontexts contribute
+  # once per occurrence, even if they refer to the same Ruby object.
+  class DescendantOperation < PathOperation
+    def apply(value, context)
+      unless value.is_a?(Hash) || value.is_a?(Scope)
+        return failure(null_or_mismatch(value)) { "Descendant lookup requires a context" }
+      end
+
+      name = @property_name ||= (property.respond_to?(:eval) ? property.eval(context) : property.text_value).freeze
+      result = []
+      collect_entries(value, name, result, {}.compare_by_identity)
+      result
+    end
+
+    private
+
+    def collect_entries(value, name, result, path)
+      return unless value.is_a?(Hash) || value.is_a?(Scope) || value.is_a?(Array)
+      return if path.key?(value)
+
+      path[value] = true
+      if value.is_a?(Array)
+        value.each { |item| collect_entries(item, name, result, path) }
+      else
+        value.each do |key, entry|
+          result << entry if key.to_s == name
+          collect_entries(entry, name, result, path)
+        end
+      end
+      path.delete(value)
+    end
+  end
+
   #
   # 52. filter expression = expression , "[" , expression , "]" ;
   #
@@ -1033,7 +1075,7 @@ module BPM::FEEL
     include PostfixOperation
 
     def apply(fn, context)
-      return failure(null_or_mismatch(fn)) { "Expected a function but found #{describe(fn)}" } unless fn.respond_to?(:call)
+      return failure(:type_mismatch) { "Expected a function but found #{describe(fn)}" } unless fn.respond_to?(:call)
 
       invoke_function(fn, params, context)
     end
@@ -1088,7 +1130,7 @@ module BPM::FEEL
 
       # A variable can hold a function, but ordinary data such as a list
       # named `log` leaves the numeric function log(number) callable.
-      registered = RootScope.function(name)
+      registered = RootScope.function(name, standard_version)
       return registered if registered
 
       return nil unless fn_name.is_a?(QualifiedName) && !fn_name.simple?
@@ -1298,9 +1340,13 @@ module BPM::FEEL
 
   class AtLiteral < Node
     def eval(_context = {})
-      Temporal.parse_literal(string_literal.eval)
-    rescue ArgumentError, Date::Error
-      nil
+      value = string_literal.eval
+      parsed = begin
+        Temporal.parse_literal(value)
+      rescue ArgumentError, Date::Error
+        nil
+      end
+      parsed || failure(:invalid_argument) { "Invalid temporal literal #{describe(value)}" }
     end
   end
 

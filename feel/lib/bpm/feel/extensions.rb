@@ -8,7 +8,7 @@ module BPM::FEEL
       attr_reader :extensions, :functions, :names
 
       def initialize(extensions, base: nil)
-        @functions = (base ? base.functions : LiteralExpression.standard_builtin_functions).dup
+        @functions = (base ? base.earlier_functions : LiteralExpression.earlier_builtin_functions).dup
         @accepts_missing = base ? base.accepts_missing.dup : {}
         @nullable = base ? base.nullable.dup : {}
         previous = base ? base.extensions : []
@@ -19,13 +19,20 @@ module BPM::FEEL
           extension.register(self)
         end
 
-        @functions.freeze
+        @earlier_functions = @functions.freeze
+        @functions = @earlier_functions.merge(Builtins::DMN16).freeze
         @accepts_missing.freeze
         @nullable.freeze
-        @names = functions.each_with_object({}.compare_by_identity) do |(name, fn), names|
-          names[fn] ||= name
-        end.freeze
+        @names = {}.compare_by_identity
+        [@earlier_functions, Builtins::DMN16].each do |table|
+          table.each { |name, fn| @names[fn] ||= name }
+        end
+        @names.freeze
         freeze
+      end
+
+      def functions_for(version)
+        version == "1.6" ? functions : @earlier_functions
       end
 
       def function(name, implementation, accepts_missing: false, nullable: false)
@@ -49,7 +56,7 @@ module BPM::FEEL
 
       protected
 
-      attr_reader :accepts_missing, :nullable
+      attr_reader :accepts_missing, :nullable, :earlier_functions
     end
   end
 end

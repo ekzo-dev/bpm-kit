@@ -285,6 +285,7 @@ module BPM::DMN
           priorities = tests.fetch(:tests).map do |test|
             case test[:type]
             when "string", "boolean", "number", "null" then test[:value]
+            when "temporal" then test[:value] || invalid!(entry, "Expected a temporal literal")
             when "negation"
               invalid!(entry, "Expected a number") unless test[:value][:type] == "number"
               -test[:value][:value]

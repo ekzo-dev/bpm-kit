@@ -17,17 +17,15 @@ module BPM::FEEL
 
       module_function
 
-      # Arguments of a varargs function: either the items themselves or a
-      # single list argument, e.g. `min(1, 2, 3)` and `min([1, 2, 3])`.
-      # Returns nil if no argument was passed.
       # Whether a function can be invoked with the number of arguments.
       def accepts_arguments?(function, count)
-        return function.params.length == count if function.is_a?(Function)
+        return function.accepts_arity?(count) if function.is_a?(Function)
         return true unless function.respond_to?(:arity)
 
         function.arity.negative? ? count >= -function.arity - 1 : function.arity == count
       end
 
+      # Accept a list or individual arguments. Return nil for a missing list.
       def varargs(args)
         return if args.empty?
         return args.first if args.length == 1 && args.first.is_a?(Array)
@@ -84,6 +82,28 @@ module BPM::FEEL
       end
 
       COMPARABLE_KINDS = %i[number string date time date_time years_months_duration days_time_duration duration].freeze
+
+      # A single pass avoids sorting the whole list. Two values of the same
+      # kind can still be incomparable, e.g. a local time and a zoned time.
+      def extremum(list, operator)
+        return unless list && !list.empty?
+
+        best = list.first
+        kind = type_kind(best)
+        return unless COMPARABLE_KINDS.include?(kind)
+
+        index = 1
+        while index < list.length
+          item = list[index]
+          return unless type_kind(item) == kind
+          better = feel_compare(operator, item, best)
+          return if better.nil?
+
+          best = item if better
+          index += 1
+        end
+        best
+      end
 
       # Sorts comparable values with FEEL comparison (works for temporal values too).
       def feel_sort(list)
@@ -183,14 +203,8 @@ module BPM::FEEL
         return unless list.is_a?(Array)
         list.length
       },
-      "min": ->(*list) {
-        list = ListSupport.varargs(list)
-        ListSupport.comparable?(list) ? ListSupport.feel_sort(list).first : nil
-      },
-      "max": ->(*list) {
-        list = ListSupport.varargs(list)
-        ListSupport.comparable?(list) ? ListSupport.feel_sort(list).last : nil
-      },
+      "min": ->(*list) { ListSupport.extremum(ListSupport.varargs(list), "<") },
+      "max": ->(*list) { ListSupport.extremum(ListSupport.varargs(list), ">") },
       "sum": ->(*list) {
         list = ListSupport.varargs(list)
         # fast path: integers are summed exactly without conversions
@@ -329,7 +343,7 @@ module BPM::FEEL
           return ListSupport.feel_sort(list)
         end
         return unless precedes.respond_to?(:call)
-        return if precedes.is_a?(Function) && precedes.arity != 2
+        return if precedes.is_a?(Function) && !precedes.accepts_arity?(2)
         begin
           ListSupport.sort_with(list, precedes)
         rescue ArgumentError

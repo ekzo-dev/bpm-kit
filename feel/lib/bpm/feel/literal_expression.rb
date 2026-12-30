@@ -67,7 +67,7 @@ module BPM::FEEL
     end
 
     def functions
-      builtins = LiteralExpression.builtin_functions
+      builtins = LiteralExpression.builtin_functions(version)
       custom = (BPM::FEEL.config.functions || {}).to_h.transform_keys(&:to_s)
       builtins.merge(custom)
     end
@@ -88,12 +88,16 @@ module BPM::FEEL
       AST.variables(tree.to_ast).map { |path| path.join(".") }
     end
 
-    def self.builtin_functions
-      BPM::FEEL.config.registry.functions
+    def self.builtin_functions(version = DEFAULT_VERSION)
+      BPM::FEEL.config.registry.functions_for(version)
     end
 
     def self.standard_builtin_functions
-      @standard_builtin_functions ||= (
+      @standard_builtin_functions ||= earlier_builtin_functions.merge(Builtins::DMN16).freeze
+    end
+
+    def self.earlier_builtin_functions
+      @earlier_builtin_functions ||= (
         Builtins::CONVERSION
           .merge(Builtins::BOOLEAN)
           .merge(Builtins::STRING)

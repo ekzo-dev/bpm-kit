@@ -142,6 +142,10 @@ class DmnExecutionTest < Minitest::Test
     xml = document(decision(literal("(&lt; 10) = (limit..10)")))
     earlier = @engine.compile(xml.sub(MODEL, DMN::Compiler::MODEL))
     later = @engine.compile(xml)
+    %w[20191111 20211108 20230324 20240513].each do |date|
+      compiled = @engine.compile(xml.sub("20230324", date))
+      assert_equal %w[20191111 20211108].include?(date), compiled.evaluate("answer", variables: { limit: nil })
+    end
     assert_equal true, earlier.evaluate("answer", variables: { limit: nil })
     assert_equal false, later.evaluate("answer", variables: { limit: nil })
     assert_equal true, earlier.evaluate("answer", variables: { limit: nil })
@@ -182,6 +186,50 @@ class DmnExecutionTest < Minitest::Test
       assert_nil run_logic(table, enabled: false)
       assert_raises(DMN::InvalidDefinition) { run_logic(table.sub("COLLECT", "FIRST")) }
     end
+  end
+
+  def test_collect_uses_feel_comparisons_and_preserves_output_types
+    table = <<~XML
+      <decisionTable hitPolicy="COLLECT" aggregation="MIN">
+        <output name="result"/>
+        <rule><outputEntry><text>a</text></outputEntry></rule>
+        <rule><outputEntry><text>b</text></outputEntry></rule>
+      </decisionTable>
+    XML
+    early, late = Date.new(2026, 1, 30), Date.new(2026, 3, 15)
+    assert_equal early, run_logic(table, a: late, b: early)
+    assert_equal late, run_logic(table.sub("MIN", "MAX"), a: early, b: late)
+    assert_equal "apple", run_logic(table, a: "pear", b: "apple")
+    assert_equal 2, run_logic(table.sub("MIN", "COUNT"), a: early, b: late)
+    assert_raises(DMN::EvaluationError) { run_logic(table, a: 2, b: "apple") }
+    assert_raises(DMN::EvaluationError) do
+      run_logic(table, a: BPM::FEEL.evaluate('@"10:00:00"'), b: BPM::FEEL.evaluate('@"11:00:00Z"'))
+    end
+    assert_raises(DMN::EvaluationError) { run_logic(table.sub("MIN", "SUM"), a: early, b: late) }
+  end
+
+  def test_any_compares_nested_output_values_with_feel_equality
+    table = <<~XML
+      <decisionTable hitPolicy="ANY">
+        <output name="stamp"/>
+        <rule><outputEntry><text>[time("10:00:00Z")]</text></outputEntry></rule>
+        <rule><outputEntry><text>[time("11:00:00+01:00")]</text></outputEntry></rule>
+      </decisionTable>
+    XML
+    assert_equal BPM::FEEL.evaluate('[time("10:00:00Z")]'), run_logic(table).fetch("stamp")
+    assert_raises(DMN::EvaluationError) { run_logic(table.sub("11:00:00", "11:00:01")) }
+  end
+
+  def test_temporal_priorities_use_feel_equality
+    table = <<~XML
+      <decisionTable hitPolicy="PRIORITY">
+        <output><outputValues><text>@"10:00:00Z", @"11:00:00Z"</text></outputValues></output>
+        <rule><outputEntry><text>@"11:00:00Z"</text></outputEntry></rule>
+        <rule><outputEntry><text>@"11:00:00+01:00"</text></outputEntry></rule>
+      </decisionTable>
+    XML
+    assert_equal BPM::FEEL.evaluate('@"11:00:00+01:00"'), run_logic(table)
+    assert_raises(DMN::InvalidDefinition) { run_logic(table.sub("10:00:00Z", "bad")) }
   end
 
   def test_output_priorities_are_lexicographic_stable_and_checked

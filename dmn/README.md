@@ -33,8 +33,9 @@ The former XML-to-hash representation is outside this API.
   keyed by its variable name. Dependencies see the raw value.
 * UNIQUE rejects overlaps, ANY requires equal results and FIRST stops on the first
   match. PRIORITY and OUTPUT ORDER use ordered literal output values. RULE ORDER
-  and plain COLLECT preserve rule order. COLLECT also supports SUM, MIN, MAX and
-  COUNT on one output. No match returns the default if present, otherwise nil.
+  and plain COLLECT preserve rule order. COLLECT supports numeric SUM, MIN and
+  MAX over mutually comparable FEEL values, and COUNT on one output. ANY and
+  ordered policies use FEEL equality, including for temporal values. No match returns the default if present, otherwise nil.
 * Boxed contexts, lists, relations, functions and invocations execute directly.
   Schemas that define them also support conditional, filter, for, some and every.
   A context evaluates entries in order. A last unnamed entry supplies its result.
@@ -79,7 +80,7 @@ output returns its scalar or structured value directly.
 
 Each root namespace selects a bundled XSD, diagram namespace and FEEL URI.
 Rules match namespace URIs, including on nested instructions. The default engine
-rejects other language URIs, unregistered extensions and external Java and PMML
+rejects other language URIs, unregistered extensions and external Java, PMML and ONNX
 execution. Diagram and business metadata do not affect evaluation. Schema hints
 never control schema loading. This implementation covers a subset of DMN and
 does not claim an OMG conformance level.
@@ -97,8 +98,9 @@ remain enforced in both modes.
 The compiler reads the DMN edition (1.3 through 1.6) from the XML model
 namespace and passes it to [FEEL](../feel/README.md#feel-versions) when
 compiling expressions and unary tests. Each imported model keeps its own
-version. DMN 1.3 treats a single open null endpoint as unbounded. Later
-editions return null for that interval.
+version. DMN 1.3 and 1.4 treat a single open null endpoint as unbounded.
+DMN 1.5 and 1.6 return null for that interval. Version 1.6 adds recursive
+property lookup, temporal values and additional function signatures.
 
 The compiler escapes multi-word names declared in the XML, such as an input
 named `unit price`, before parsing expressions. Adding keys to the input data
@@ -108,8 +110,9 @@ are configured separately from XML extensions.
 
 Run `bundle exec rake tck:dmn` from the repository root. See the
 [DMN TCK results, gaps and commands](test/tck/README.md) for the independent
-1.3 and 1.5 regressions. Versions 1.4 and 1.6 have local schema and execution
-tests only.
+1.3, 1.4 and 1.5 suites. The [DMN 1.6 execution review](CONFORMANCE.md)
+maps clauses 6–10 to code, tests and remaining gaps. The repository has
+no dedicated upstream TCK corpus for 1.6.
 
 ## XML extensions and failures
 

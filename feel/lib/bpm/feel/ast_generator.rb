@@ -111,6 +111,7 @@ module BPM::FEEL
         when "list" then ["[#{list(node, :items).map { |item| expression(item) }.join(", ")}]", PRIMARY]
         when "context" then [context(node), PRIMARY]
         when "function call" then ["#{function_call_name(node)}(#{arguments(node)})", PRIMARY]
+        when "descendant" then ["#{postfix_head(fetch(node, :value), name: false)}...#{property_name(fetch(node, :property, String))}", POSTFIX]
         when "path" then ["#{postfix_head(fetch(node, :value))}.#{property_name(fetch(node, :property, String))}", POSTFIX]
         when "filter" then ["#{postfix_head(fetch(node, :value), name: false)}[#{expression(fetch(node, :filter))}]", POSTFIX]
         when "invocation" then ["#{postfix_head(fetch(node, :function))}(#{arguments(node)})", POSTFIX]

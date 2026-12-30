@@ -312,6 +312,12 @@ module BPM::FEEL
     end
   end
 
+  class DescendantOperation
+    def to_ast(value)
+      super.merge(type: "descendant")
+    end
+  end
+
   class FilterOperation
     def to_ast(value)
       { type: "filter", value: value, filter: filter_expression.to_ast }

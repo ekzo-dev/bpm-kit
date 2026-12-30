@@ -120,9 +120,8 @@ module BPM::DMN
           value[key] = apply(component, value[key], "#{location}.#{key}", convert)
         end
       elsif type.signature
-        arity = BPM::FEEL::Types.arity(value)
         parameters = type.signature.parameters
-        unless BPM::FEEL::Types.function?(value) && (!arity || arity == parameters.size)
+        unless BPM::FEEL::Types.function?(value) && BPM::FEEL::Types.accepts_arity?(value, parameters.size)
           raise EvaluationError, "#{location} requires a function with #{parameters.size} parameters"
         end
         if value.is_a?(BPM::FEEL::Function) && value.parameter_types

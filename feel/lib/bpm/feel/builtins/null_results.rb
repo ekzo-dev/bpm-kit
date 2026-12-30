@@ -17,11 +17,16 @@ module BPM::FEEL
       end
 
       def comparable_items(*args)
-        list = items(args)
-        list.empty? || ListSupport.comparable?(list) ? nil : [:invalid_argument, "the items can't be compared"]
+        return [:arguments, "a list or at least one item is required"] if args.empty?
+        return if items(args).empty?
+
+        # A nonempty min/max only returns null when the items cannot be compared.
+        [:invalid_argument, "the items can't be compared"]
       end
 
       def number_items(*args)
+        return [:arguments, "a list or at least one item is required"] if args.empty?
+
         ListSupport.numbers?(items(args)) ? nil : [:invalid_argument, "the items must be numbers"]
       end
 
@@ -44,7 +49,9 @@ module BPM::FEEL
       "median" => NullResults.method(:number_items),
       "stddev" => NullResults.method(:number_items),
       "sqrt" => NullResults.method(:number),
-      "log" => NullResults.method(:number),
+      "log" => ->(value, *) {
+        [:invalid_argument, "a positive number is expected"] unless Numbers.number?(value) && value.positive?
+      },
       "modulo" => ->(dividend = nil, divisor = nil, *) {
         next [:division_by_zero, "division by zero"] if Numbers.number?(dividend) && Numbers.number?(divisor) && divisor.zero?
 

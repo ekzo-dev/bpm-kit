@@ -138,13 +138,13 @@ module BPM::FEEL
       HashScope.new(variables || EMPTY, EMPTY)
     end
 
-    def function(name)
+    def function(name, version = DEFAULT_VERSION)
       custom = BPM::FEEL.config.functions
       if custom && !custom.empty?
         fn = Scope.hash_lookup(custom, name)
         return fn unless Scope::MISSING.equal?(fn)
       end
-      LiteralExpression.builtin_functions[name]
+      LiteralExpression.builtin_functions(version)[name]
     end
   end
 end

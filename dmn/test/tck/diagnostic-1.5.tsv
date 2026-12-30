@@ -65,8 +65,7 @@ compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01.xml	PAS
 compliance-level-3/0051-feel-sqrt-function/0051-feel-sqrt-function-test-01.xml	PASS		001,003,004,005,006,007,008,009,010,011,012,013,014,015
 compliance-level-3/0051-feel-sqrt-function/0051-feel-sqrt-function-test-01.xml	FAIL	missing_error	002
 compliance-level-3/0052-feel-exp-function/0052-feel-exp-function-test-01.xml	PASS		001,002,003,004,005,006,007,008,009,010,011,012,013,014,015
-compliance-level-3/0053-feel-log-function/0053-feel-log-function-test-01.xml	PASS		001,004,005,006,007,008,009,010,011,012,013,014,015
-compliance-level-3/0053-feel-log-function/0053-feel-log-function-test-01.xml	FAIL	missing_error	002,003
+compliance-level-3/0053-feel-log-function/0053-feel-log-function-test-01.xml	PASS		001,002,003,004,005,006,007,008,009,010,011,012,013,014,015
 compliance-level-3/0054-feel-even-function/0054-feel-even-function-test-01.xml	PASS		001,001_a,002,002_a,003,004,005,006,007,008,009,010,011,012,013,014
 compliance-level-3/0054-feel-even-function/0054-feel-even-function-test-01.xml	PASS		015
 compliance-level-3/0055-feel-odd-function/0055-feel-odd-function-test-01.xml	PASS		001,001_a,002,002_a,003,004,005,006,007,008,009,010,011,012,013,014
@@ -82,11 +81,10 @@ compliance-level-3/0059-feel-all-function/0059-feel-all-function-test-01.xml	PAS
 compliance-level-3/0059-feel-all-function/0059-feel-all-function-test-01.xml	FAIL	missing_error	008,018
 compliance-level-3/0060-feel-any-function/0060-feel-any-function-test-01.xml	PASS		001,002,004,005,006,007,009,010,011,012,014,015,016,017,019
 compliance-level-3/0060-feel-any-function/0060-feel-any-function-test-01.xml	FAIL	missing_error	008,018
-compliance-level-3/0061-feel-median-function/0061-feel-median-function-test-01.xml	PASS		001,002,003_a,005,006,007,008,009,010,011,012,013
-compliance-level-3/0061-feel-median-function/0061-feel-median-function-test-01.xml	FAIL	missing_error	003,004
+compliance-level-3/0061-feel-median-function/0061-feel-median-function-test-01.xml	PASS		001,002,003,003_a,004,005,006,007,008,009,010,011,012,013
 compliance-level-3/0062-feel-mode-function/0062-feel-mode-function-test-01.xml	PASS		001,002,003,003_a,004,005,006,007,008,009,011,012,013
-compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01.xml	PASS		001,003_a,005,009,011,012,013
-compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01.xml	FAIL	missing_error	003,004,007,008,008_a
+compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01.xml	PASS		001,003,003_a,004,005,009,011,012,013
+compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01.xml	FAIL	missing_error	007,008,008_a
 compliance-level-3/0064-feel-conjunction/0064-feel-conjunction-test-01.xml	PASS		001,002,003_a,004,005,006_a,006_b,006_c,007_a,008_a,009_a
 compliance-level-3/0064-feel-conjunction/0064-feel-conjunction-test-01.xml	FAIL	evaluation_error	003_b,003_c,007_b,007_c,008_b,008_c,009_b,009_c
 compliance-level-3/0065-feel-disjunction/0065-feel-disjunction-test-01.xml	PASS		001,002,003_a,003_b,003_c,004,005,006_a,007_a,008_a,009_a
@@ -157,8 +155,7 @@ compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01.xml	PASS		decis
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01.xml	FAIL	evaluation_error	decision_context_03
 compliance-level-3/0083-feel-unicode/0083-feel-unicode-test-01.xml	PASS		decision_001,decision_001_a,decision_001_b,decision_002,decision_003,decision_003_a,decision_004,decision_004_a,decision_005,decision_005_a,decision_006,decision_007,endswith_001,substring_004
 compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01.xml	PASS		decision_001,decision_002,decision_003,decision_007,decision_008,decision_009,decision_010,decision_011,decision_012,decision_013,decision_014,decision_015,decision_016,decision_017,decision_018,decision_019
-compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01.xml	PASS		decision_020,decision_021,decision_022
-compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01.xml	FAIL	missing_error	decision_019_a,decision_020_a,decision_021_a,decision_022_a,decision_025
+compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01.xml	PASS		decision_019_a,decision_020,decision_020_a,decision_021,decision_021_a,decision_022,decision_022_a,decision_025
 compliance-level-3/0085-decision-services/0085-decision-services-test-01.xml	PASS		001,002,002_a,002_b,002_c,003,004,005,006,007,008,009,010,011,012,013
 compliance-level-3/0085-decision-services/0085-decision-services-test-01.xml	PASS		014,015,016,017
 compliance-level-3/0086-import/0086-import-test-01.xml	PASS		test_001,test_002
@@ -169,11 +166,10 @@ compliance-level-3/0090-feel-paths/0090-feel-paths-test-01.xml	PASS		nested_list
 compliance-level-3/0091-local-hrefs/0091-local-hrefs-test-01.xml	PASS		001
 compliance-level-3/0092-feel-lambda/0092-feel-lambda-test-01.xml	PASS		001,002,003,004,005,006,007,008,009,010,010_a,011,012,013,014,016
 compliance-level-3/0092-feel-lambda/0092-feel-lambda-test-01.xml	PASS		017,018
-compliance-level-3/0093-feel-at-literals/0093-feel-at-literals-test-01.xml	FAIL	missing_error	test_001
-compliance-level-3/0093-feel-at-literals/0093-feel-at-literals-test-01.xml	PASS		date_001,date_002,datetime_001,datetime_002,datetime_003,datetime_004,datetime_005,datetime_006,time_001,time_002,time_003,time_004,time_005,time_006,dt_duration_001,dt_duration_002
-compliance-level-3/0093-feel-at-literals/0093-feel-at-literals-test-01.xml	PASS		ym_duration_001,ym_duration_002
-compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01.xml	PASS		001,003_a,004,005,006,007,008,008_a,011,012,013
-compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01.xml	FAIL	missing_error	002,003
+compliance-level-3/0093-feel-at-literals/0093-feel-at-literals-test-01.xml	PASS		test_001,date_001,date_002,datetime_001,datetime_002,datetime_003,datetime_004,datetime_005,datetime_006,time_001,time_002,time_003,time_004,time_005,time_006,dt_duration_001
+compliance-level-3/0093-feel-at-literals/0093-feel-at-literals-test-01.xml	PASS		dt_duration_002,ym_duration_001,ym_duration_002
+compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01.xml	PASS		001,003,003_a,004,005,006,007,008,008_a,011,012,013
+compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01.xml	FAIL	missing_error	002
 compliance-level-3/0095-feel-day-of-year-function/0095-feel-day-of-year-function-test-01.xml	PASS		date_001,date_002,date_003,date_004,date_005,date_006,datetime_001,datetime_002,datetime_003,datetime_004,datetime_005,null_001,null_002,null_003,null_004,null_005
 compliance-level-3/0095-feel-day-of-year-function/0095-feel-day-of-year-function-test-01.xml	PASS		null_006,null_007,null_008
 compliance-level-3/0096-feel-day-of-week-function/0096-feel-day-of-week-function-test-01.xml	PASS		date_001,date_002,datetime_001,datetime_002,null_001,null_002,null_003,null_004,null_005,null_006,null_007,null_008
@@ -294,8 +290,7 @@ compliance-level-3/1121-feel-years-and-months-duration-function/1121-feel-years-
 compliance-level-3/1121-feel-years-and-months-duration-function/1121-feel-years-and-months-duration-function-test-01.xml	PASS		017_86744b9a54,018_8a9ed1d66d,019_90c2084588,020_8ead9a0377,021_8a7d311ae9,022_87e369773b,023_6385c7a83e,024_e96d1bd93a,025_161f6fca54,026_fcc906b375,027_3374dd86c6,028_77600e7b35,029_15a0d0d9c1,030_ec16878596,031_4fd9c09d89,032_2a09ac80d0
 compliance-level-3/1121-feel-years-and-months-duration-function/1121-feel-years-and-months-duration-function-test-01.xml	PASS		033_7333eca866,034_c2cc06724c,035_dc05f9555d,036_f8c8b02ba3
 compliance-level-3/1130-feel-interval/1130-feel-interval-test-01.xml	PASS		during,after,started by,includes,met by,before,overlaps,overlaps before,finishes,finished by,starts,coincides,overlaps after,mmets
-compliance-level-3/1131-feel-function-invocation/1131-feel-function-invocation-test-01.xml	PASS		001,003,004,005,006,007,008
-compliance-level-3/1131-feel-function-invocation/1131-feel-function-invocation-test-01.xml	FAIL	missing_error	002
+compliance-level-3/1131-feel-function-invocation/1131-feel-function-invocation-test-01.xml	PASS		001,002,003,004,005,006,007,008
 compliance-level-3/1140-feel-string-join-function/1140-feel-string-join-function-test-01.xml	PASS		001,002,003,004,005_a,005_b,006_a,006_b,007_a,007_b,008,009,010_a,010_b,011_a,011_b
 compliance-level-3/1140-feel-string-join-function/1140-feel-string-join-function-test-01.xml	PASS		012_a,012_b,013,014,015,016
 compliance-level-3/1141-feel-round-up-function/1141-feel-round-up-function-test-01.xml	PASS		001,002,003,004,005,007,008,009,010,011_a,012,013,014,016_b,017_a,017_b

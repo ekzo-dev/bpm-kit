@@ -17,7 +17,7 @@ module BPM::DMN
 
         output = rule.output_value(outputs, variables, types)
         return output if hit_policy == :first
-        if hit_policy == :any && !matches.empty? && matches.first != output
+        if hit_policy == :any && !matches.empty? && !Types::VALUES.feel_equal(matches.first, output)
           raise EvaluationError, "Different outputs in ANY table #{id.inspect}"
         end
         matches << output
@@ -43,22 +43,23 @@ module BPM::DMN
     def priority(result)
       outputs.filter_map do |output|
         next if output.priorities.empty?
-        output.priorities.index(output.value(result)) ||
+        value = output.value(result)
+        output.priorities.index { |candidate| Types::VALUES.feel_equal(candidate, value) } ||
           raise(EvaluationError, "Output outside priority list of #{output.name || output.id}")
       end
     end
 
     def aggregate(matches)
-      numbers = matches.map { |result| outputs.first.value(result) }
-      return numbers.size if aggregation == "COUNT"
-      unless numbers.all? { |number| number.is_a?(Numeric) }
-        raise EvaluationError, "#{aggregation} requires numeric outputs"
-      end
-      case aggregation
-      when "SUM" then numbers.sum
-      when "MIN" then numbers.min
-      when "MAX" then numbers.max
-      end
+      return matches.size if aggregation == "COUNT"
+
+      # Aggregations use standard FEEL functions even if an application binds
+      # the same name to a custom function in an expression.
+      values = matches.map { |result| outputs.first.value(result) }
+      result = BPM::FEEL::Builtins::LIST.fetch(aggregation.downcase.to_sym).call(values)
+      return result unless result.nil?
+
+      requirement = aggregation == "SUM" ? "numeric" : "comparable"
+      raise EvaluationError, "#{aggregation} requires #{requirement} outputs"
     end
   end
 end

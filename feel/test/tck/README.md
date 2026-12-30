@@ -31,7 +31,7 @@ a domain exception for a result marked `errorResult="true"`.
 | Profile | Pass / total | Expected failures | Report |
 | --- | ---: | --- | --- |
 | values | 3,306 / 3,407 | [expected_failures.txt](expected_failures.txt) | `feel/tmp/tck_results.tsv` |
-| diagnostic | 3,244 / 3,407 | [diagnostic_failures.txt](diagnostic_failures.txt) | `feel/tmp/diagnostic/tck_results.tsv` |
+| diagnostic | 3,258 / 3,407 | [diagnostic_failures.txt](diagnostic_failures.txt) | `feel/tmp/diagnostic/tck_results.tsv` |
 
 A new failure, a changed status, a missing listed case or an unexpected pass
 fails the check. `STRICT=1` also fails on known gaps in either profile.

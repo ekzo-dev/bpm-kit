@@ -42,7 +42,7 @@ module BPM::FEEL
           @variables << path unless path.empty? || bound.include?(path.first)
         when "function call"
           visit_function_call(node, bound, deferred)
-        when "path"
+        when "path", "descendant"
           visit(get(node, :value), bound, deferred)
         when "filter"
           visit(get(node, :value), bound, deferred)

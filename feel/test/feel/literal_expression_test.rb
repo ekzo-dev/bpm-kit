@@ -712,13 +712,13 @@ module BPM::FEEL
         it "should eval round up" do
           _(LiteralExpression.new(text: "round up(1.234, 0)").evaluate).must_equal 2
           _(LiteralExpression.new(text: "round up(null, 0)").evaluate).must_be_nil
-          _(LiteralExpression.new(text: "round up(1.234)").evaluate).must_be_nil
+          _(LiteralExpression.new(text: "round up(1.234)", version: "1.5").evaluate).must_be_nil
         end
 
         it "should eval round down" do
           _(LiteralExpression.new(text: "round down(1.234, 0)").evaluate).must_equal 1
           _(LiteralExpression.new(text: "round down(null, 0)").evaluate).must_be_nil
-          _(LiteralExpression.new(text: "round down(1.234)").evaluate).must_be_nil
+          _(LiteralExpression.new(text: "round down(1.234)", version: "1.5").evaluate).must_be_nil
         end
 
         it "should eval abs" do

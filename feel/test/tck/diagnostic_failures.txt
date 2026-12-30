@@ -18,17 +18,11 @@ compliance-level-3/0021-singleton-list/0021-singleton-list-test-01#001  # FAILUR
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_0de87bf9-0269-40b1-b7ac-767ae9a99b89  # FAILURE: Person's description: Identifier `Person.Gender` not found. Did you mean Person.Gender?
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_20d7e21f-f58f-4a78-8074-a70cbf13de83  # FAILURE: Person's description: Identifier `Person.Gender` not found. Did you mean Person.Gender?
 compliance-level-3/0051-feel-sqrt-function/0051-feel-sqrt-function-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
-compliance-level-3/0053-feel-log-function/0053-feel-log-function-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
-compliance-level-3/0053-feel-log-function/0053-feel-log-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got nil
 compliance-level-3/0057-feel-context/0057-feel-context-test-01#010  # FAILURE: decision010: expected an evaluation error, got nil
 compliance-level-3/0059-feel-all-function/0059-feel-all-function-test-01#008  # FAILURE: decision008: expected an evaluation error, got nil
 compliance-level-3/0059-feel-all-function/0059-feel-all-function-test-01#018  # FAILURE: decision018: expected an evaluation error, got nil
 compliance-level-3/0060-feel-any-function/0060-feel-any-function-test-01#008  # FAILURE: decision008: expected an evaluation error, got nil
 compliance-level-3/0060-feel-any-function/0060-feel-any-function-test-01#018  # FAILURE: decision018: expected an evaluation error, got nil
-compliance-level-3/0061-feel-median-function/0061-feel-median-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got nil
-compliance-level-3/0061-feel-median-function/0061-feel-median-function-test-01#004  # FAILURE: decision004: expected an evaluation error, got nil
-compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got nil
-compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01#004  # FAILURE: decision004: expected an evaluation error, got nil
 compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01#007  # FAILURE: decision007: expected an evaluation error, got nil
 compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01#008  # FAILURE: decision008: expected an evaluation error, got nil
 compliance-level-3/0063-feel-stddev-function/0063-feel-stddev-function-test-01#008_a  # FAILURE: decision008_a: expected an evaluation error, got nil
@@ -114,11 +108,6 @@ compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01#decisionService
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01#decisionService_002_b  # UNSUPPORTED: decision service invocation
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01#decisionService_002_c  # UNSUPPORTED: decision service
 compliance-level-3/0082-feel-coercion/0082-feel-coercion-test-01#decision_context_03  # FAILURE: decision_context_03: expected nil, got {"a" => 1, "b" => 2}
-compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01#decision_019_a  # FAILURE: decision_019_a: expected an evaluation error, got nil
-compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01#decision_020_a  # FAILURE: decision_020_a: expected an evaluation error, got nil
-compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01#decision_021_a  # FAILURE: decision_021_a: expected an evaluation error, got nil
-compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01#decision_022_a  # FAILURE: decision_022_a: expected an evaluation error, got nil
-compliance-level-3/0084-feel-for-loops/0084-feel-for-loops-test-01#decision_025  # FAILURE: decision_025: expected an evaluation error, got nil
 compliance-level-3/0085-decision-services/0085-decision-services-test-01#001  # UNSUPPORTED: decision service invocation
 compliance-level-3/0085-decision-services/0085-decision-services-test-01#002  # UNSUPPORTED: decision service invocation
 compliance-level-3/0085-decision-services/0085-decision-services-test-01#002_a  # UNSUPPORTED: decision service invocation
@@ -142,10 +131,7 @@ compliance-level-3/0086-import/0086-import-test-01#test_002  # UNSUPPORTED: impo
 compliance-level-3/0088-no-decision-logic/0088-no-decision-logic-test-01#001  # UNSUPPORTED: decision service invocation
 compliance-level-3/0089-nested-inputdata-imports/0089-nested-inputdata-imports-test-01#001  # UNSUPPORTED: import
 compliance-level-3/0092-feel-lambda/0092-feel-lambda-test-01#013  # UNSUPPORTED: decision service
-compliance-level-3/0093-feel-at-literals/0093-feel-at-literals-test-01#test_001  # FAILURE: test_001: expected an evaluation error, got nil
 compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
-compliance-level-3/0094-feel-product-function/0094-feel-product-function-test-01#003  # FAILURE: decision003: expected an evaluation error, got nil
-compliance-level-3/1131-feel-function-invocation/1131-feel-function-invocation-test-01#002  # FAILURE: decision002: expected an evaluation error, got nil
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#001  # FAILURE: To Singleton List: expected ["abc"], got "abc"
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#002  # FAILURE: From Singleton List: expected "abc", got ["abc"]
 compliance-level-3/1157-implicit-conversions/1157-implicit-conversions-test-01#002_a  # FAILURE: From Singleton List Error: expected nil, got ["abc", "bcd"]

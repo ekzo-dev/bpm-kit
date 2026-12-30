@@ -25,6 +25,9 @@ module BPM::FEEL
       _(config.extensions).must_equal [ExampleFunctions, Extensions::Camunda]
       _((LiteralExpression.builtin_functions.keys - standard.keys).sort).must_equal (names + ["double amount"]).sort
       _(BPM::FEEL.evaluate('trim("  ok  ")')).must_equal "ok"
+      _(BPM::FEEL.evaluate('trim("  ok  ")', version: "1.5")).must_equal "ok"
+      _(BPM::FEEL.evaluate("number(5)", version: "1.5")).must_be_nil
+      _(BPM::FEEL.evaluate("number(5)", version: "1.6")).must_equal 5
       _(BPM::FEEL.evaluate("double amount(21)")).must_equal 42
       config.extensions = [ExampleFunctions]
       _(BPM::FEEL.evaluate('trim("  ok  ")')).must_be_nil

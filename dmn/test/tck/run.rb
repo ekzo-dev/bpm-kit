@@ -9,7 +9,7 @@ filter = ENV["FILTER"].presence
 version = ENV["DMN_VERSION"].presence
 strict = ENV["STRICT"] == "1"
 abort "Unknown options #{ARGV.inspect}" unless ARGV.empty?
-abort "Refresh both full suites without filters or STRICT" if accept && (filter || version || strict)
+abort "Refresh all full suites without filters or STRICT" if accept && (filter || version || strict)
 
 reports = profile.report_dir(File.expand_path("../../tmp", __dir__), filtered: filter)
 FileUtils.mkdir_p(reports)

@@ -4,7 +4,7 @@ require_relative "runner"
 
 module BPM::DMN::TCK
   class Suite
-    VERSIONS = %w[1.3 1.5].freeze
+    VERSIONS = %w[1.3 1.4 1.5].freeze
     SHARED = File.expand_path("../../../feel/test/tck/cases", __dir__)
 
     def initialize(version, filter: nil, profile: BPM::TCK::Profile::VALUES)
