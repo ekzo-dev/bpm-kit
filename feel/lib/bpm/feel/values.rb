@@ -143,7 +143,8 @@ module BPM::FEEL
 
     # Matches an input value against the result of a unary test expression.
     def unary_match(input, value)
-      return true if value == true
+      # A boolean endpoint is a value when the input itself is boolean.
+      return true if value == true && input != false
       # a list of values or ranges
       return true if value.is_a?(Array) && value.any? { |item| item.is_a?(BPM::FEEL::Range) ? item.include?(input) == true : feel_equal(item, input) }
 

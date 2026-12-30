@@ -52,6 +52,33 @@ class DmnCompilerTest < Minitest::Spec
     refute defined?(BPM::BPMN)
   end
 
+  it "selects the schema and vocabulary by the model URI and ignores external schema hints" do
+    source = document(literal("ok", "1 + 2"), attrs: <<~ATTRS)
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="#{MODEL} https://invalid.example/untrusted.xsd"
+      expressionLanguage="#{BPM::FEEL::URI}"
+    ATTRS
+    %w[20191111 20211108 20230324 20240513].each do |date|
+      xml = source.gsub("20191111", date)
+      assert standard.accept?(Nokogiri::XML(xml).root)
+      assert_equal 3, standard.compile(xml).evaluate("ok")
+      assert_raises(BPM::DMN::InvalidDefinition) { standard.compile(xml.sub('id="ok"', 'id="1invalid"')) }
+      assert_raises(BPM::DMN::UnsupportedInstruction) { standard.compile(xml.sub("xsi:schemaLocation", "e:schemaLocation")) }
+    end
+    v15 = source.gsub("20191111", "20230324")
+    wrong = v15.sub(%(xmlns:d="#{MODEL.sub("20191111", "20230324")}"), %(xmlns:d="#{MODEL}"))
+    assert_raises(BPM::DMN::UnsupportedInstruction) { standard.compile(wrong) }
+    assert_raises(BPM::DMN::UnsupportedInstruction) { standard.compile(source.sub("20191111/FEEL", "20230324/FEEL")) }
+    unknown = source.gsub("20191111", "20991231")
+    refute standard.accept?(Nokogiri::XML(unknown).root)
+    assert_raises(BPM::DMN::UnsupportedInstruction) { standard.compile(unknown) }
+    assert_raises(ArgumentError) do
+      BPM::DMN::Engine.new do |config|
+        config.attribute(MODEL.sub("20191111", "20230324"), "foo", on: "decision", as: :foo, &:itself)
+      end
+    end
+  end
+
   it "rejects foreign elements, hiding a second namespace in a child, and exact-name collisions" do
     xml = document(literal("total", "2"))
     [xml.sub('xmlns="', 'xmlns="urn:bad:'),
@@ -124,10 +151,11 @@ class DmnCompilerTest < Minitest::Spec
   end
 
   it "rejects unsupported constructs instead of applying another policy or language" do
-    [table(policy: "PRIORITY"), table(policy: "COLLECT").sub("hitPolicy", 'aggregation="SUM" hitPolicy'),
-      table.sub("outputEntry>", 'outputEntry expressionLanguage="urn:other">'),
+    assert_raises(BPM::DMN::InvalidDefinition) { standard.compile(table(policy: "PRIORITY")) }
+    assert_raises(BPM::DMN::InvalidDefinition) { standard.compile(table(policy: "UNKNOWN")) }
+    [table.sub("outputEntry>", 'outputEntry expressionLanguage="urn:other">'),
       table.sub('namespace="urn:orders"', 'namespace="urn:orders" expressionLanguage="urn:other"'),
-      table.sub('<output name="price"/>', '<output name="price"><outputValues><text>1</text></outputValues></output>')].each do |xml|
+      table.sub("outputEntry>", 'outputEntry typeLanguage="urn:other">')].each do |xml|
       assert_raises(BPM::DMN::UnsupportedInstruction) { standard.compile(xml) }
     end
     assert_raises(BPM::DMN::InvalidDefinition) { standard.compile(table.sub('<output name="price"/>', '<output name="price"/><output name="tax"/>')) }

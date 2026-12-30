@@ -2,17 +2,57 @@
 
 module BPM::DMN
   class Definitions
-    attr_reader :engine, :id, :name, :namespace, :exporter, :exporter_version, :extensions, :decisions, :inputs
+    Link = Data.define(:model, :target, :prefix) do
+      def name
+        prefix.present? ? "#{prefix}.#{target.name}" : target.name
+      end
+    end
+    ServiceLinks = Data.define(:inputs, :outputs, :encapsulated)
 
-    def self.from_xml(source, engine: Engine.new) = engine.compile(source)
+    attr_reader :types, :engine, :id, :name, :namespace, :exporter, :exporter_version, :extensions,
+      :decisions, :inputs, :business_knowledge_models, :decision_services
 
-    def initialize(engine:, id:, name:, namespace:, exporter:, exporter_version:, extensions:, decisions:, inputs:)
+    def self.from_xml(source, engine: Engine.new, imports: {}) = engine.compile(source, imports: imports)
+
+    def initialize(engine:, types:, id:, name:, namespace:, exporter:, exporter_version:, extensions:)
+      @types = types
       @engine = engine
       @id, @name, @namespace = id, name, namespace
       @exporter, @exporter_version, @extensions = exporter, exporter_version, extensions
-      @decisions, @inputs = decisions.freeze, inputs.freeze
+    end
+
+    def set_nodes(decisions:, inputs:, business_knowledge_models:, decision_services:)
+      @decisions, @inputs = decisions, inputs
+      @business_knowledge_models, @decision_services = business_knowledge_models, decision_services
+      @by_name = decisions.to_h { |decision| [decision.name, decision] }.freeze
       @by_id = decisions.to_h { |decision| [decision.id, decision] }.freeze
-      resolve_dependencies
+      @nodes = (decisions + inputs + business_knowledge_models + decision_services).to_h { |node| [node.id, node] }.freeze
+    end
+
+    def resolve_dependencies
+      nodes = decisions + business_knowledge_models + decision_services
+      if (nodes + inputs).map(&:name).uniq.size != nodes.size + inputs.size
+        raise InvalidDefinition, "Duplicate DRG element name"
+      end
+      @services = decision_services.to_h do |service|
+        args, results, internal = [service.inputs, service.outputs, service.encapsulated].map do |refs|
+          refs.map { |ref| link(ref) }
+        end
+        if results.empty? || [args, results].any? { |set| set.map(&:name).uniq.size != set.size }
+          raise InvalidDefinition, "Invalid inputs or outputs of #{service.name}"
+        end
+        [service.id, ServiceLinks.new(args, results, internal)]
+      end
+      @dependencies = (decisions + business_knowledge_models).to_h do |node|
+        refs = node.is_a?(Decision) ? node.information_requirements.map(&:reference) : []
+        edges = (refs + node.knowledge).map { |ref| link(ref) }
+        validate_bindings(node, edges)
+        [node.id, edges]
+      end
+    end
+
+    def finish
+      check_cycles(decisions + business_knowledge_models + decision_services)
       freeze_model
       freeze
     end
@@ -20,26 +60,28 @@ module BPM::DMN
     def execution_platform = extensions[:execution_platform]
     def execution_platform_version = extensions[:execution_platform_version]
     def decision_by_id(id) = @by_id[id]
+    def decision_by_name(name) = @by_name[name]
+    def imports = types.imports
+    def item_definitions = types.items
+    def node_by_id(id) = @nodes[id]
+    def dependencies(node) = @dependencies.fetch(node.id)
+    def service_links(service) = @services.fetch(service.id)
 
-    # Evaluate the reachable graph in dependency order. A diamond shares its
-    # prerequisite only within this invocation. Caller-owned variables stay intact.
-    def evaluate(decision_id, variables: {})
+    def evaluate(decision_id, variables: {}, inputs_by_namespace: {})
       root = decision_by_id(decision_id)
       raise EvaluationError, "Decision #{decision_id.inspect} not found" unless root
 
-      scope = variables.with_indifferent_access
-      visit([root]) do |decision|
-        result = decision.evaluate(scope)
-        return result if decision.equal?(root)
+      root.present(Evaluation.new(self, variables, inputs_by_namespace).value(self, root))
+    end
 
-        if decision.variable && !decision.literal_expression
-          scope[decision.variable.name] = result
-        elsif result.is_a?(Hash)
-          scope.merge!(result)
-        else
-          scope[decision.name] = result
-        end
-      end
+    def invoke(name, variables: {}, inputs_by_namespace: {})
+      service = decision_services.find { |entry| entry.name == name }
+      evaluation = Evaluation.new(self, variables, inputs_by_namespace)
+      return evaluation.service_outputs(self, service) if service
+
+      bkm = business_knowledge_models.find { |entry| entry.name == name }
+      raise EvaluationError, "Unknown invocable #{name.inspect}" unless bkm
+      evaluation.value(self, bkm).call_named(variables)
     end
 
     private
@@ -47,13 +89,15 @@ module BPM::DMN
     # FEEL owns its compiled trees. Keep the model's source strings, indexes
     # and collections immutable while leaving FEEL's internal memoization alone.
     def freeze_model
-      pending = [id, name, namespace, exporter, exporter_version, extensions, decisions, inputs]
+      pending = [types, id, name, namespace, exporter, exporter_version, extensions, decisions, inputs,
+        business_knowledge_models, decision_services, @services, @dependencies]
       seen = {}.compare_by_identity
       until pending.empty?
         item = pending.pop
         next if seen.key?(item)
         seen[item] = true
         case item
+        when Definitions then next
         when BPM::FEEL::LiteralExpression
           item.id&.freeze
           item.text&.freeze
@@ -71,36 +115,60 @@ module BPM::DMN
       end
     end
 
-    def resolve_dependencies
-      input_ids = inputs.to_h { |input| [input.id, true] }
-      @dependencies = decisions.to_h do |decision|
-        dependencies = decision.information_requirements.filter_map do |requirement|
-          if (id = requirement.required_decision_id)
-            decision_by_id(id) || raise(InvalidDefinition, "Unknown decision #{id.inspect} required by #{decision.id}")
-          elsif !input_ids.key?(requirement.required_input_id)
-            raise InvalidDefinition, "Unknown input #{requirement.required_input_id.inspect} required by #{decision.id}"
-          end
-        end
-        [decision.id, dependencies.freeze]
-      end.freeze
-      visit(decisions) {}
+    def link(reference)
+      uri = reference.namespace
+      if uri && uri != namespace
+        entry = imports.fetch(uri) { raise InvalidDefinition, "Undeclared import #{uri.inspect}" }
+      end
+      owner = entry ? entry.model : self
+      target = owner.node_by_id(reference.id) unless reference.id.start_with?("name:")
+      valid = case reference.kind
+      when :input then target.is_a?(InputData)
+      when :decision then target.is_a?(Decision)
+      when :knowledge then target.is_a?(Knowledge) || target.is_a?(DecisionService)
+      end
+      raise InvalidDefinition, "Unknown #{reference.kind} #{reference.id.inspect} in #{owner.namespace}" unless valid
+
+      Link.new(owner, target, entry&.name)
     end
 
-    def visit(roots)
-      states = {}
-      stack = roots.reverse.map { |decision| [decision, false] }
+    def validate_bindings(node, edges)
+      bindings = {}
+      edges.each do |edge|
+        names = [edge.target.name, edge.target.variable&.name].compact
+        names.each do |name|
+          key = [edge.prefix.presence, name]
+          if bindings.key?(key) && !bindings[key].equal?(edge.target)
+            raise InvalidDefinition, "Ambiguous dependency #{name.inspect} of #{node.name}"
+          end
+          bindings[key] = edge.target
+        end
+      end
+      edges.each do |edge|
+        if edge.prefix.present? && bindings.key?([nil, edge.prefix])
+          raise InvalidDefinition, "Import name #{edge.prefix.inspect} conflicts with a dependency of #{node.name}"
+        end
+      end
+    end
+
+    # Cycles in the document import graph are legal. Only cycles between
+    # executable nodes are errors. Node identity distinguishes repeated IDs.
+    def check_cycles(nodes)
+      states = {}.compare_by_identity
+      stack = nodes.map { |node| [self, node, false] }
       until stack.empty?
-        decision, leaving = stack.pop
-        id = decision.id
-        next if states[id] == :done
+        owner, node, leaving = stack.pop
+        next if states[node] == :done
         if leaving
-          yield decision
-          states[id] = :done
+          states[node] = :done
         else
-          raise InvalidDefinition, "Cyclic decision dependency at #{id.inspect}" if states[id] == :visiting
-          states[id] = :visiting
-          stack << [decision, true]
-          @dependencies.fetch(id).reverse_each { |child| stack << [child, false] }
+          raise InvalidDefinition, "Cyclic dependency at #{node.id.inspect}" if states[node] == :visiting
+          states[node] = :visiting
+          stack << [owner, node, true]
+          edges = node.is_a?(DecisionService) ? owner.service_links(node).outputs : owner.dependencies(node)
+          edges.each do |edge|
+            stack << [edge.model, edge.target, false] unless edge.target.is_a?(InputData)
+          end
         end
       end
     end

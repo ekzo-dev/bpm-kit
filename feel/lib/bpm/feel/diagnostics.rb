@@ -27,7 +27,7 @@ module BPM::FEEL
 
   module Diagnostics
     # The state of the current evaluation (per thread / fiber).
-    Evaluation = Struct.new(:strict, :warnings)
+    Evaluation = Struct.new(:strict, :warnings, :strict_null_arguments)
 
     KEY = :bpm_feel_evaluation
 
@@ -65,7 +65,7 @@ module BPM::FEEL
 
     module_function
 
-    OPTIONS = %i[strict warnings].freeze
+    OPTIONS = %i[strict warnings strict_null_arguments].freeze
 
     def validate_options(options)
       unknown = options.keys - OPTIONS
@@ -79,7 +79,8 @@ module BPM::FEEL
 
       strict = options[:strict]
       previous = Thread.current[KEY]
-      Thread.current[KEY] = Evaluation.new(strict.nil? ? BPM::FEEL.config.strict : strict, options[:warnings])
+      Thread.current[KEY] = Evaluation.new(strict.nil? ? BPM::FEEL.config.strict : strict, options[:warnings],
+        options[:strict_null_arguments])
       Diagnostics.started
       begin
         yield
@@ -87,6 +88,15 @@ module BPM::FEEL
         Diagnostics.ended
         Thread.current[KEY] = previous
       end
+    end
+
+    # Hosts can distinguish invalid arithmetic and function arguments from
+    # null propagation in paths, comparisons and three-valued boolean logic.
+    def null_argument_reason(function = nil)
+      # Boolean aggregation uses three-valued logic. string(null) also
+      # propagates null as a valid result.
+      return :null_operand if %w[not all any string].include?(function)
+      Thread.current[KEY]&.strict_null_arguments ? :invalid_argument : :null_operand
     end
 
     def strict?

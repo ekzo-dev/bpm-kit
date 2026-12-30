@@ -10,10 +10,16 @@ require "active_support/core_ext/object/blank"
 require_relative "dmn/version"
 require_relative "dmn/engine"
 require_relative "dmn/decision"
+require_relative "dmn/types"
 require_relative "dmn/rule"
 require_relative "dmn/decision_table"
 require_relative "dmn/definitions"
+require_relative "dmn/evaluation"
+require_relative "dmn/names"
+require_relative "dmn/boxed"
+require_relative "dmn/expression_compiler"
 require_relative "dmn/compiler"
+require_relative "dmn/loader"
 
 module BPM::DMN
   class SyntaxError < BPM::FEEL::SyntaxError; end

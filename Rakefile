@@ -20,10 +20,21 @@ end
 desc "Run the independent engines and the integration suite"
 task test: %w[test:feel test:interop test:dmn test:core test:bpmn]
 
-desc "Compare the copied FEEL engine with its pinned TCK baseline"
-task :tck do
-  ruby "feel/test/tck/run.rb", *[ENV["FILTER"]].compact
+namespace :tck do
+  desc "Check the FEEL interpreter against the translated TCK cases"
+  task :feel do
+    puts "bpm-feel (translated expressions)"
+    ruby "feel/test/tck/run.rb", *[ENV["FILTER"]].compact
+  end
+
+  desc "Compile and execute the official XML models with bpm-dmn"
+  task :dmn do
+    ruby "dmn/test/tck/run.rb"
+  end
 end
+
+desc "Run the independent FEEL and DMN conformance checks"
+task tck: %w[tck:feel tck:dmn]
 
 desc "Build each component into pkg"
 task :build do

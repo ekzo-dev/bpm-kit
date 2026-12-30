@@ -118,7 +118,7 @@ module BPM::FEEL
 
       verb = ARITHMETIC_VERBS[operator]
       if left.nil? || right.nil?
-        failure(:null_operand) { "Can't #{verb} #{describe(left)} and #{describe(right)}" }
+        failure(Diagnostics.null_argument_reason) { "Can't #{verb} #{describe(left)} and #{describe(right)}" }
       elsif operator == "/" && zero?(right)
         failure(:division_by_zero) { "Can't divide #{describe(left)} by zero" }
       else
@@ -379,7 +379,7 @@ module BPM::FEEL
     def builtin_returned_null(name, args, error)
       return nil if name == "assert" # reports its own failure
       if args.any? { |arg| arg.nil? || (arg.is_a?(Array) && arg.include?(nil)) }
-        return failure(:null_operand) { "Function '#{name}' returns null for a null argument" }
+        return failure(Diagnostics.null_argument_reason(name)) { "Function '#{name}' returns null for a null argument" }
       end
 
       if (validate = Builtins::NULL_RESULTS[name])
@@ -594,7 +594,8 @@ module BPM::FEEL
   #
   class FunctionDefinition < Node
     def eval(context = {})
-      Function.new(params: parameter_names, body: body, closure: context)
+      Function.new(params: parameter_names, body: body, closure: context,
+        parameter_types: parameters.map { |param| param[:type] })
     end
 
     def parameter_names
@@ -833,7 +834,9 @@ module BPM::FEEL
   #
   class InstanceOf < Node
     def eval(context = {})
-      feel_instance_of?(value.eval(context), @type_name ||= type.text_value.gsub(/\s+/, " ").freeze)
+      name = @type_name ||= type.text_value.gsub(/\s+/, " ").freeze
+      resolver = context.type_resolver if context.is_a?(Scope)
+      (resolver || self).feel_instance_of?(value.eval(context), name)
     end
   end
 

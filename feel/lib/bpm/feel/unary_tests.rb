@@ -34,7 +34,7 @@ module BPM::FEEL
 
     # Tests the input value. The options `strict:` and `warnings:` as in
     # FEEL.evaluate: `test(5, { max: 10 }, strict: true)`.
-    def test(input, variables = {}, options = nil)
+    def test(input, variables = {}, options = @options)
       return true if any_input?
       if options.nil? && (!Diagnostics.enabled || Thread.current[Diagnostics::KEY].nil?)
         return tree.compiled_test.call(input, RootScope.build(variables)) == true

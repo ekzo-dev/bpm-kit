@@ -18,6 +18,11 @@ checks = {
     model = engine.compile(File.read("dmn/test/fixtures/files/dinner.dmn"))
     result = model.evaluate("dish_decision", variables: { season: "Spring", guests: 7 })
     abort unless result.fetch("dish") == "Steak"
+    require_relative "dmn/test/tck/suite"
+    { "0111-first" => 3, "0085-decision-services" => 20, "1159-prefix-imports-test-16" => 1 }.each do |filter, count|
+      results = BPM::DMN::TCK::Suite.new("1.5", filter: filter).run
+      abort unless results.size == count && results.all?(&:success?)
+    end
   RUBY
   "bpm-bpmn" => <<~'RUBY',
     require "bpm/bpmn"

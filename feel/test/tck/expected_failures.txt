@@ -7,8 +7,6 @@ compliance-level-2/0118-multi-priority-hitpolicy/0118-multi-priority-hitpolicy-t
 compliance-level-2/0118-multi-priority-hitpolicy/0118-multi-priority-hitpolicy-test-01#002  # UNSUPPORTED: priority without output values
 compliance-level-2/0118-multi-priority-hitpolicy/0118-multi-priority-hitpolicy-test-01#003  # UNSUPPORTED: priority without output values
 compliance-level-3/0021-singleton-list/0021-singleton-list-test-01#001  # FAILURE: decision2: expected "John", got ["John"] | decision4: expected "Bob", got ["Bob"] | decision5: expected "BOB", got null
-compliance-level-3/0036-dt-variable-input/0036-dt-variable-input-test-01#_20445ee0-744d-4488-a90e-136701510871  # FAILURE: Compare Boolean: expected "Not same boolean", got "Same boolean"
-compliance-level-3/0036-dt-variable-input/0036-dt-variable-input-test-01#_58109f16-2e9b-496e-bfff-5f0adbfa0279  # FAILURE: Compare Boolean: expected "Not same boolean", got "Same boolean"
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_0de87bf9-0269-40b1-b7ac-767ae9a99b89  # FAILURE: Person's description: expected "Bob is a dad of 3 children.", got null
 compliance-level-3/0037-dt-on-bkm-implicit-params/0037-dt-on-bkm-implicit-params-test-01#_20d7e21f-f58f-4a78-8074-a70cbf13de83  # FAILURE: Person's description: expected "Alice is a mother of 2 children.", got null
 compliance-level-3/0050-feel-abs-function/0050-feel-abs-function-test-01#007  # FAILURE: decision007: expected null, got 1

@@ -27,7 +27,12 @@ module BPM::FEEL
       end
     end
 
-    def initialize(parent, locals = {})
+    # A host may supply model-local types. Carry the resolver through nested
+    # scopes without exposing it as a variable or changing the tree cache.
+    attr_reader :type_resolver
+
+    def initialize(parent, locals = {}, type_resolver: nil)
+      @type_resolver = type_resolver || (parent.type_resolver if parent.is_a?(Scope))
       @parent = parent
       @locals = locals
     end

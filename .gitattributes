@@ -1,4 +1,5 @@
 # Preserve upstream line endings and whitespace in verbatim reference files.
 *.xsd -text -whitespace
+dmn/test/tck/cases-*/** -text -whitespace
 feel/test/tck/cases/** -text -whitespace
 feel/docs/reference/** -text -whitespace

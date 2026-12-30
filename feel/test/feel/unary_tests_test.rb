@@ -4,6 +4,13 @@ require "test_helper"
 
 module BPM::FEEL
   describe UnaryTests do
+    it "compares a boolean endpoint with the input" do
+      test = UnaryTests.new(text: "other.flag")
+      _(test.test(false, other: { "flag" => true })).must_equal false
+      _(test.test(true, other: { "flag" => true })).must_equal true
+      _(test.test(false, other: { "flag" => false })).must_equal true
+    end
+
     describe :valid? do
       it "should return true for valid tests" do
         _(UnaryTests.new(text: "< 4").valid?).must_equal true

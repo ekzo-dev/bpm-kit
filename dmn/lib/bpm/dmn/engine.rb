@@ -17,27 +17,52 @@ module BPM::DMN
       end
 
       def attribute(uri, name, on:, as:, &handler)
+        raise ArgumentError, "Missing extension role" unless as
         register(:attribute, uri, name, on, as, handler)
       end
 
       def element(uri, name, on:, as:, &handler)
+        raise ArgumentError, "Missing extension role" unless as
         register(:element, uri, name, on, as, handler)
+      end
+
+      # Only explicitly registered metadata can be discarded. The rule still
+      # matches a single attribute on one owner in one namespace.
+      def metadata_attribute(uri, name, on:)
+        register(:attribute, uri, name, on, nil, nil)
+      end
+
+      # A registered metadata subtree is opaque and can never contribute logic.
+      def metadata_element(uri, name, on:)
+        register(:element, uri, name, on, nil, nil)
+      end
+
+      # Some exporters declare a different standard FEEL revision for types.
+      # This opt-in never changes the XML vocabulary or expression language.
+      def feel_type_language(uri)
+        unless Compiler::VOCABULARIES.values.any? { |v| v.feel == uri }
+          raise ArgumentError, "Unknown FEEL type language"
+        end
+        rules[[:type_language, uri.dup.freeze].freeze] = true
       end
 
       private
 
       def register(kind, uri, name, owner, role, handler)
-        unless %w[definitions decision].include?(owner) && handler && uri.present? && !Compiler::RESERVED.include?(uri)
+        unless (role.nil? || (%w[definitions decision].include?(owner) && handler)) && uri.present? && !Compiler::RESERVED.include?(uri)
           raise ArgumentError, "Invalid DMN extension registration"
         end
         key = [kind, uri.dup.freeze, name.dup.freeze, owner.dup.freeze].freeze
         raise ArgumentError, "Duplicate DMN extension #{key.inspect}" if rules.key?(key)
 
-        rules[key] = Rule.new(role.to_sym, handler)
+        rules[key] = Rule.new(role&.to_sym, handler)
       end
     end
 
-    def initialize
+    attr_reader :expression_options
+
+    def initialize(strict: nil)
+      @expression_options = { strict: strict, strict_null_arguments: strict }.freeze unless strict.nil?
       registry = Registry.new
       yield registry if block_given?
       @rules = registry.rules.freeze
@@ -45,7 +70,7 @@ module BPM::DMN
     end
 
     def accept?(root)
-      root.name == "definitions" && root.namespace&.href == Compiler::MODEL
+      root.name == "definitions" && Compiler::VOCABULARIES.key?(root.namespace&.href)
     end
 
     def model?(source)
@@ -54,14 +79,15 @@ module BPM::DMN
       true
     end
 
-    def decide(id, definitions:, variables: {})
+    def decide(id, definitions:, variables: {}, inputs_by_namespace: {})
       raise EvaluationError, "Unknown decision #{id.inspect}" unless model?(definitions)
 
-      definitions.evaluate(id, variables: variables)
+      definitions.evaluate(id, variables: variables, inputs_by_namespace: inputs_by_namespace)
     end
 
-    def compile(source)
-      Compiler.new(self, @rules).compile(source)
+    # Only the caller supplies sources. A model's locationURI is never opened.
+    def compile(source, imports: {})
+      Loader.new(self, @rules, imports).compile(source)
     end
   end
 

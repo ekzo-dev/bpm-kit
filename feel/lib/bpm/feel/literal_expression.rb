@@ -8,7 +8,8 @@ module BPM::FEEL
       LiteralExpression.new(id: json[:id], text: json[:text])
     end
 
-    def initialize(id: nil, text:)
+    def initialize(id: nil, text:, options: nil)
+      @options = options
       @id = id
       @text = text&.strip
     end
@@ -50,7 +51,7 @@ module BPM::FEEL
     # Evaluates the expression with the variables (a Hash, also accepted as
     # keywords: `evaluate(a: 1, b: 2)`), and the options `strict:` and
     # `warnings:` as in FEEL.evaluate: `evaluate({ a: 1 }, strict: true)`.
-    def evaluate(variables = {}, options = nil)
+    def evaluate(variables = {}, options = @options)
       if (literal = constant)
         Diagnostics.validate_options(options) if options
         return literal.eval

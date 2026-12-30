@@ -18,6 +18,13 @@ module BPM::FEEL
 
       module_function
 
+      # A value of type list<string> can supply a scalar string parameter
+      # when the list contains exactly one string.
+      def scalar_string(value)
+        value = value.first if value.is_a?(Array) && value.size == 1
+        value if value.is_a?(String)
+      end
+
       def string?(*values)
         values.all? { |value| value.is_a?(String) }
       end
@@ -217,19 +224,13 @@ module BPM::FEEL
         index ? string[(index + match.length)..] : ""
       },
       "string length": ->(string) {
-        return unless StringHelpers.string?(string)
-
-        string.length
+        StringHelpers.scalar_string(string)&.length
       },
       "upper case": ->(string) {
-        return unless StringHelpers.string?(string)
-
-        string.upcase
+        StringHelpers.scalar_string(string)&.upcase
       },
       "lower case": ->(string) {
-        return unless StringHelpers.string?(string)
-
-        string.downcase
+        StringHelpers.scalar_string(string)&.downcase
       },
       "contains": ->(string, match) {
         return unless StringHelpers.string?(string, match)

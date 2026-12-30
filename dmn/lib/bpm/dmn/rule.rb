@@ -14,18 +14,23 @@ module BPM::DMN
       input_entries.each_with_index.all? { |entry, i| entry.test(values[i], variables) }
     end
 
-    def output_value(outputs, variables)
-      if outputs.one? && outputs.first.name.blank?
-        entry = output_entries.first
-        return entry.evaluate(variables) if entry.text.present?
-        return nil
-      end
+    def output_value(outputs, variables, types = nil)
+      Rule.render(outputs, output_entries, variables, types)
+    end
 
+    def self.render(outputs, entries, variables, types)
       values = ActiveSupport::HashWithIndifferentAccess.new
-      output_entries.each_with_index do |entry, index|
-        next if entry.text.blank?
+      entries.each_with_index do |entry, index|
+        next if entry.nil? || entry.text.blank?
+        output = outputs[index]
+        value = entry.evaluate(variables)
+        value = types.coerce(value, output.type_ref, output.name || output.id) if types
+        if output.domain && !output.domain.test(value, variables)
+          raise EvaluationError, "Value outside output domain for #{output.name || output.id}"
+        end
+        return value if output.name.blank?
 
-        path = outputs[index].name.split(".")
+        path = output.name.split(".")
         leaf = path.pop
         target = path.reduce(values) do |scope, key|
           scope[key] = {} unless scope.key?(key)
@@ -34,9 +39,9 @@ module BPM::DMN
         end
         raise EvaluationError, "Conflicting output path #{outputs[index].name.inspect}" if target.key?(leaf)
 
-        target[leaf] = entry.evaluate(variables)
+        target[leaf] = value
       end
-      values
+      outputs.first.name.blank? ? nil : values
     end
   end
 end

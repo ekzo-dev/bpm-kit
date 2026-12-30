@@ -6,17 +6,25 @@ module BPM::FEEL
   # from FEEL expressions or from Ruby with `call`.
   #
   class Function
-    attr_reader :params, :body, :closure
+    attr_reader :params, :body, :closure, :parameter_types
 
-    def initialize(params:, body:, closure:)
+    def initialize(params:, body:, closure:, parameter_types: nil)
+      @parameter_types = parameter_types
       @params = params
       @body = body
       @closure = closure
     end
 
     def call(*args)
-      bindings = params.each_with_index.to_h { |param, index| [param, args[index]] }
-      body.eval(Scope.wrap(closure).merge(bindings))
+      scope = Scope.wrap(closure)
+      bindings = params.each_with_index.to_h do |param, index|
+        value = args[index]
+        if scope.type_resolver && (type = parameter_types&.[](index))
+          value = scope.type_resolver.coerce(value, type, param)
+        end
+        [param, value]
+      end
+      body.eval(scope.merge(bindings))
     end
 
     # Invokes the function with named arguments. Missing arguments are null.

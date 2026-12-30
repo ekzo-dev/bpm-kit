@@ -45,7 +45,7 @@
         </inputExpression>
       </input>
       <output id="OutputClause_1471ik7" label="Begin of Period" name="period_begin" typeRef="date" />
-      <output id="OutputClause_0jsa9a0" label="Duration of Period" name="period_duration" typeRef="date" />
+      <output id="OutputClause_0jsa9a0" label="Duration of Period" name="period_duration" typeRef="years and months duration" />
       <rule id="DecisionRule_15uod1n">
         <inputEntry id="UnaryTests_0p9dt6s">
           <text>"A", "B"</text>

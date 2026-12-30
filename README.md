@@ -42,9 +42,11 @@ bundle exec ruby examples/lookup.rb
 bundle exec ruby examples/ekzo.rb
 ```
 
-The suites run in separate processes to detect unintended dependencies. The optional
-`tck` task compares the original FEEL runner with its recorded baseline. It tests FEEL
-by translating DMN cases and does not measure standalone DMN compiler coverage.
+The suites run in separate processes to detect unintended dependencies.
+`rake tck` checks two independent baselines. `rake tck:feel` translates the models
+to FEEL. [`rake tck:dmn`](dmn/test/tck/README.md) compiles the original DMN 1.3
+and 1.5 XML and checks the public decision API. A matching baseline includes
+known gaps. Use `STRICT=1 bundle exec rake tck:dmn` to require every case to pass.
 `rake build` writes four gems to `pkg/`. The `packages` task also installs the artifacts
 locally in a temporary directory, then checks each entry point outside the source bundle.
 
@@ -217,6 +219,6 @@ execution support.
 
 See the [comparison benchmark](benchmark/README.md) for timings and the
 [core source notes](bpmn/README.md#sources) for schema provenance. The execution code
-and regression suites derive from workflow-kit revision `e8d104f`. See the [DMN source notes](dmn/README.md#sources) for the DMN 1.3 schemas. The Connected Bits
+and regression suites derive from workflow-kit revision `e8d104f`. See the [DMN source notes](dmn/README.md#sources) for the DMN 1.3 through 1.6 schemas. The Connected Bits
 license is retained in each component. The test corpus includes corrected XML fixtures
 and one intentionally unsupported conditional event.
