@@ -3,7 +3,7 @@
 module BPM::FEEL
   #
   # A thread-safe LRU cache of compiled (parsed) expressions, keyed by their
-  # text and DMN version. Parsing is the most expensive step of an evaluation.
+  # text, language and DMN version. Parsing is the most expensive step of an evaluation.
   # The tree is independent of the variables and can be reused for any context.
   #
   class ExpressionCache
@@ -23,13 +23,13 @@ module BPM::FEEL
     end
 
     # Returns the cached value for the key, or stores the block's result.
-    def fetch(key, version: DEFAULT_VERSION)
+    def fetch(key, version: DEFAULT_VERSION, language: :feel)
       return yield if @max_size.nil? || @max_size <= 0
 
       # Hash freezes bare String keys. Protect nested strings too while
       # keeping the default version's hot path allocation-free.
-      unless version == DEFAULT_VERSION
-        key = [version.frozen? ? version : version.dup.freeze, key.frozen? ? key : key.dup.freeze]
+      unless version == DEFAULT_VERSION && language == :feel
+        key = [language, version.frozen? ? version : version.dup.freeze, key.frozen? ? key : key.dup.freeze]
       end
 
       @mutex.synchronize do

@@ -22,6 +22,8 @@ module BPM::FEEL
   # with "=" is an expression, compiled once (when the definition is read),
   # anything else is a static value.
   class Expression
+    LANGUAGE = :feel
+
     attr_reader :text
 
     def self.shared?(object) = object.is_a?(BPM::FEEL::LiteralExpression)
@@ -54,7 +56,9 @@ module BPM::FEEL
 
     def initialize(text, element: nil, attribute: nil)
       @text = text
-      @feel = BPM::FEEL.compile(text.delete_prefix("=")) if text.is_a?(String) && text.start_with?("=")
+      if text.is_a?(String) && text.start_with?("=")
+        @feel = BPM::FEEL.compile(text.delete_prefix("="), language: self.class::LANGUAGE)
+      end
     rescue BPM::FEEL::SyntaxError
       raise Expression.syntax_error(text, element, attribute)
     end
@@ -78,5 +82,18 @@ module BPM::FEEL
     def evaluate(variables = {}, options = nil)
       @feel ? @feel.evaluate(variables, options) : text
     end
+  end
+
+  # Formal expressions share FEEL syntax, source diagnostics and typed values.
+  # Register this provider independently to enable the B-FEEL URI in a host.
+  module BFEEL
+    URI = BFEEL_URI
+
+    class Expression < BPM::FEEL::Expression
+      LANGUAGE = :bfeel
+    end
+
+    def self.provider = Expression
+    def self.codec = BPM::FEEL
   end
 end

@@ -87,9 +87,10 @@ class Dmn16Test < Minitest::Test
     wrong = @engine.compile(xml.sub('name="timezone"', 'name="zone"'))
     assert_raises(DMN::EvaluationError) { wrong.evaluate("d") }
     assert_raises(DMN::SyntaxError) { @engine.compile(xml.gsub("20240513", "20230324")) }
-    assert_raises(DMN::UnsupportedInstruction) { @engine.compile(xml.sub("/FEEL/", "/B-FEEL/")) }
+    assert_equal [5, 0], @engine.compile(xml.sub("/FEEL/", "/B-FEEL/")).evaluate("d")
     override = xml.sub("<literalExpression>", %(<literalExpression expressionLanguage="#{BASE}/B-FEEL/">))
-    assert_raises(DMN::UnsupportedInstruction) { @engine.compile(override) }
+    assert_equal [5, 0], @engine.compile(override).evaluate("d")
+    assert_raises(DMN::UnsupportedInstruction) { @engine.compile(override.sub("/B-FEEL/", "/Unknown/")) }
   end
 
   def test_imports_keep_their_own_version_for_identical_expressions

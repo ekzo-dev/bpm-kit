@@ -5,6 +5,7 @@ module BPM::FEEL
     include Values
 
     def standard_version = @standard_version || DEFAULT_VERSION
+    def standard_language = @standard_language || :feel
 
     # Whether the subtree uses the input value `?` (memoized: the tree is
     # immutable once parsed).
@@ -256,7 +257,7 @@ module BPM::FEEL
       if fn.is_a?(Function) && expression.is_a?(QualifiedName) && expression.simple?
         name = expression.path.first
         unless context.key?(name)
-          reference = RootScope.function(name, expression.standard_version)
+          reference = RootScope.function(name, expression.standard_version, expression.standard_language)
           return reference if reference && fn.calls_parameter?(parameter)
         end
       end
@@ -283,24 +284,24 @@ module BPM::FEEL
       return fn.call_named(named_args) if fn.is_a?(Function)
       return named_arguments_mismatch(fn, named_args.keys) unless fn.respond_to?(:parameters)
 
-      parameters = fn.parameters
-      names = parameters.map { |_type, name| name.to_s }
-      keys = named_args.keys.map { |key| key.to_s.tr(" ", "_") }
-      return named_arguments_mismatch(fn, named_args.keys) unless (keys - names).empty?
-
-      given = parameters.map { |_type, name| named_args.any? { |key, _value| key.to_s.tr(" ", "_") == name.to_s } }
-      args = parameters.each_with_index.map do |(_type, name), _index|
-        named_args.find { |key, _value| key.to_s.tr(" ", "_") == name.to_s }&.last
-      end
-      # optional parameters not given are left out (an explicit null is given)
-      args.pop while args.any? && !given[args.length - 1] && optional_parameter?(parameters[args.length - 1])
+      args = Node.bind_named(fn.parameters, named_args)
+      return named_arguments_mismatch(fn, named_args.keys) unless args
       return arguments_mismatch(fn, args.length) unless arity_matches?(fn, args.length)
 
       call_function(fn, *args)
     end
 
-    def optional_parameter?(parameter)
-      parameter && parameter.first == :opt
+    # Both languages bind named arguments to the same Ruby signature.
+    # Omitted trailing optional parameters differ from an explicit null.
+    def self.bind_named(parameters, named_args)
+      names = parameters.map { |_type, name| name.to_s }
+      values = named_args.transform_keys { |key| key.to_s.tr(" ", "_") }
+      return unless (values.keys - names).empty?
+
+      while names.any? && parameters[names.size - 1].first == :opt && !values.key?(names.last)
+        names.pop
+      end
+      values.values_at(*names)
     end
 
     def arity_matches?(fn, count)
@@ -1130,7 +1131,7 @@ module BPM::FEEL
 
       # A variable can hold a function, but ordinary data such as a list
       # named `log` leaves the numeric function log(number) callable.
-      registered = RootScope.function(name, standard_version)
+      registered = RootScope.function(name, standard_version, standard_language)
       return registered if registered
 
       return nil unless fn_name.is_a?(QualifiedName) && !fn_name.simple?

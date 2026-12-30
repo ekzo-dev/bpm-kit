@@ -30,6 +30,7 @@ module BPM::FEEL
     Evaluation = Struct.new(:strict, :warnings, :strict_null_arguments)
 
     KEY = :bpm_feel_evaluation
+    COLLECTOR = :bpm_feel_warning_collector
 
     # Reasons recorded as warnings but never raised in strict mode.
     WARNING_ONLY = %i[null_operand].freeze
@@ -72,6 +73,22 @@ module BPM::FEEL
       raise ArgumentError, "unknown option#{"s" if unknown.size > 1}: #{unknown.join(", ")}" unless unknown.empty?
     end
 
+    # A host can collect warnings across a graph of expressions, including
+    # boxed calls and decision table aggregates. Keep strictness local.
+    def collecting(warnings)
+      return yield unless warnings
+
+      previous = Thread.current[COLLECTOR]
+      Thread.current[COLLECTOR] = warnings
+      Diagnostics.started
+      begin
+        yield
+      ensure
+        Diagnostics.ended
+        Thread.current[COLLECTOR] = previous
+      end
+    end
+
     # Runs an evaluation with its own options (`strict:`, `warnings:`).
     def evaluating(options)
       options ||= {}
@@ -111,7 +128,7 @@ module BPM::FEEL
     def report(node, reason, raise_error: true)
       evaluation = Thread.current[KEY]
       strict = evaluation ? evaluation.strict : BPM::FEEL.config.strict
-      warnings = evaluation&.warnings
+      warnings = evaluation&.warnings || Thread.current[COLLECTOR]
       raising = strict && raise_error && !WARNING_ONLY.include?(reason)
       return nil unless raising || warnings
 

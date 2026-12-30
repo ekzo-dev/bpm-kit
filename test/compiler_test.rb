@@ -147,6 +147,45 @@ class CompilerTest < Minitest::Spec
     assert engine.start(explicit).completed?
   end
 
+  it "runs B-FEEL scripts and loop cardinalities without registering the FEEL provider" do
+    profile = BPM::BPMN::Engine.build { |config| config.language BPM::FEEL::BFEEL }
+    uri = BPM::FEEL::BFEEL::URI
+    assert_same BPM::FEEL, profile.registry.codec
+    assert_raises(BPM::BPMN::UnsupportedInstruction) { profile.language(BPM::FEEL::URI) }
+    script = document(<<~XML)
+      <scriptTask id="work" scriptFormat="#{uri}"><script>{total: 42 + null}</script></scriptTask>
+    XML
+    run = profile.start(script)
+    run.run_automated_tasks
+    assert_equal 42, run.variables.fetch("total")
+
+    loop_xml = document(<<~XML)
+      <userTask id="work">
+        <multiInstanceLoopCharacteristics>
+          <loopCardinality xsi:type="tFormalExpression" language="#{uri}">sum([1, null, 2])</loopCardinality>
+        </multiInstanceLoopCharacteristics>
+      </userTask>
+    XML
+    assert_equal 3, profile.start(loop_xml).child_by_step_id("work").waiting_tasks.size
+  end
+
+  it "keeps the B-FEEL timer provider at publication and on a fresh runtime load" do
+    profile = BPM::BPMN::Engine.build { |config| config.language BPM::FEEL::BFEEL }
+    xml = document(<<~XML, attributes: %(expressionLanguage="#{BPM::FEEL::BFEEL::URI}"))
+      <intermediateCatchEvent id="work">
+        <timerEventDefinition>
+          <timeDuration xsi:type="tFormalExpression">"PT" + 15 + "M"</timeDuration>
+        </timerEventDefinition>
+      </intermediateCatchEvent>
+    XML
+    freeze_time do
+      timer = profile.validate(xml).process_by_id("p").element_by_id("work").timer_event_definition
+      assert_equal Time.current + 15.minutes, timer.time_due
+      run = profile.start(profile.compile(xml, mode: :runtime))
+      assert_equal timer.time_due, run.child_by_step_id("work").timer_expires_at
+    end
+  end
+
   it "resolves prefixed references within the target namespace and rejects other scopes" do
     xml = document('<receiveTask id="work" xmlns:t="urn:order" messageRef="t:order"/>',
       declarations: '<message id="order" name="Order"/>')

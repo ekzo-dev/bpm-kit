@@ -469,7 +469,7 @@ module BPM::FEEL
 
         next unknown_name(:unknown_function, function_name, context) unless fn.respond_to?(:call)
         next function_not_found(function_name, count, context) unless arity_matches?(fn, count)
-        next invoke_function(fn, params, context) if fn.is_a?(Function)
+        next invoke_function(fn, params, context) if fn.is_a?(Function) && !fn.is_a?(Builtins::AliasedBuiltin)
 
         case count
         when 0 then call_function(fn)

@@ -76,7 +76,7 @@ module BPM::DMN
     Invocation = Data.define(:callee, :bindings, :builtin) do
       def evaluate(scope)
         fn = if builtin && !scope.key?(builtin)
-          BPM::FEEL::RootScope.function(builtin, callee.version)
+          BPM::FEEL::RootScope.function(builtin, callee.version, callee.language)
         else
           callee.evaluate(scope)
         end

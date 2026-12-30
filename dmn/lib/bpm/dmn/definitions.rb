@@ -9,12 +9,13 @@ module BPM::DMN
     end
     ServiceLinks = Data.define(:inputs, :outputs, :encapsulated)
 
-    attr_reader :types, :engine, :id, :name, :namespace, :exporter, :exporter_version, :extensions,
+    attr_reader :types, :engine, :language, :id, :name, :namespace, :exporter, :exporter_version, :extensions,
       :decisions, :inputs, :business_knowledge_models, :decision_services
 
     def self.from_xml(source, engine: Engine.new, imports: {}) = engine.compile(source, imports: imports)
 
-    def initialize(engine:, types:, id:, name:, namespace:, exporter:, exporter_version:, extensions:)
+    def initialize(engine:, types:, id:, name:, namespace:, exporter:, exporter_version:, extensions:, language: :feel)
+      @language = language
       @types = types
       @engine = engine
       @id, @name, @namespace = id, name, namespace
@@ -67,14 +68,24 @@ module BPM::DMN
     def dependencies(node) = @dependencies.fetch(node.id)
     def service_links(service) = @services.fetch(service.id)
 
-    def evaluate(decision_id, variables: {}, inputs_by_namespace: {})
+    def evaluate(decision_id, variables: {}, inputs_by_namespace: {}, warnings: nil)
       root = decision_by_id(decision_id)
       raise EvaluationError, "Decision #{decision_id.inspect} not found" unless root
 
-      root.present(Evaluation.new(self, variables, inputs_by_namespace).value(self, root))
+      BPM::FEEL::Diagnostics.collecting(warnings) do
+        root.present(Evaluation.new(self, variables, inputs_by_namespace).value(self, root))
+      end
     end
 
-    def invoke(name, variables: {}, inputs_by_namespace: {})
+    def invoke(name, variables: {}, inputs_by_namespace: {}, warnings: nil)
+      BPM::FEEL::Diagnostics.collecting(warnings) do
+        invoke_in_scope(name, variables, inputs_by_namespace)
+      end
+    end
+
+    private
+
+    def invoke_in_scope(name, variables, inputs_by_namespace)
       service = decision_services.find { |entry| entry.name == name }
       evaluation = Evaluation.new(self, variables, inputs_by_namespace)
       return evaluation.service_outputs(self, service) if service
@@ -83,8 +94,6 @@ module BPM::DMN
       raise EvaluationError, "Unknown invocable #{name.inspect}" unless bkm
       evaluation.value(self, bkm).call_named(variables)
     end
-
-    private
 
     # FEEL owns its compiled trees. Keep the model's source strings, indexes
     # and collections immutable while leaving FEEL's internal memoization alone.

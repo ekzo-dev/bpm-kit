@@ -24,7 +24,7 @@ module BPM::DMN
       [uri, Vocabulary.new(uri, "#{base}/#{diagram}/DMNDI/".freeze, "#{base}/#{model}/FEEL/".freeze, schema, version)]
     end.freeze
     RESERVED = (VOCABULARIES.values.flat_map { |v| [v.model, v.diagram, v.feel] } +
-      ["http://www.omg.org/spec/DMN/20180521/DI/", "http://www.omg.org/spec/DMN/20180521/DC/",
+      [BPM::FEEL::BFEEL_URI, "http://www.omg.org/spec/DMN/20180521/DI/", "http://www.omg.org/spec/DMN/20180521/DC/",
         XSI, "http://www.w3.org/XML/1998/namespace"]).freeze
     POLICIES = { "UNIQUE" => :unique, "FIRST" => :first, "ANY" => :any,
       "PRIORITY" => :priority, "OUTPUT ORDER" => :output_order,
@@ -75,12 +75,13 @@ module BPM::DMN
         raise InvalidDefinition.new(error.message.strip, line: error.line)
       end
 
-      @expression_options = { options: @engine.expression_options, version: @vocabulary.version }.freeze
+      @language = root["expressionLanguage"] == BPM::FEEL::BFEEL_URI ? :bfeel : :feel
+      @expression_options = { options: @engine.expression_options, version: @vocabulary.version, language: @language }.freeze
       @imports = {}
       @types = Types.new({}, @imports, @engine.strict)
       @model = Definitions.new(engine: @engine, types: @types, id: root["id"], name: root["name"],
         namespace: root["namespace"], exporter: root["exporter"], exporter_version: root["exporterVersion"],
-        extensions: metadata(root))
+        extensions: metadata(root), language: @language)
     end
 
     def load_imports
@@ -144,9 +145,11 @@ module BPM::DMN
           # A schema hint is metadata. Never fetch a location from the model.
           next if attribute.namespace.href == XSI && attribute.name == "schemaLocation"
           read_extension(:attribute, attribute, node, attribute.value)
-        elsif %w[expressionLanguage typeLanguage].include?(attribute.name)
-          next if attribute.name == "typeLanguage" && @rules.key?([:type_language, attribute.value])
+        elsif attribute.name == "expressionLanguage"
+          next if @vocabulary.version == "1.6" && attribute.value == BPM::FEEL::BFEEL_URI
           unsupported!(attribute) unless attribute.value == @vocabulary.feel
+        elsif attribute.name == "typeLanguage"
+          unsupported!(attribute) unless attribute.value == @vocabulary.feel || @rules.key?([:type_language, attribute.value])
         end
       end
       node.element_children.each do |entry|
@@ -310,7 +313,7 @@ module BPM::DMN
         invalid!(node, "An ordered policy requires output values")
       end
       rules = children(node, "rule").map { |entry| rule(entry, id, inputs, outputs) }
-      DecisionTable.new(node["id"], policy, inputs.freeze, outputs.freeze, rules.freeze, node["aggregation"], @types)
+      DecisionTable.new(node["id"], policy, inputs.freeze, outputs.freeze, rules.freeze, node["aggregation"], @types, @language)
     end
 
     def rule(node, id, inputs, outputs)
@@ -330,10 +333,17 @@ module BPM::DMN
         input_entries: entries, output_entries: results)
     end
 
+    def expression_options(node)
+      uri = node["expressionLanguage"]
+      return @expression_options unless uri
+
+      @expression_options.merge(language: uri == BPM::FEEL::BFEEL_URI ? :bfeel : :feel)
+    end
+
     def expression(node, location, unary: false, optional: false)
       klass = unary ? BPM::FEEL::UnaryTests : BPM::FEEL::LiteralExpression
       source = child(node, "text")&.content
-      value = klass.new(id: node["id"], text: source && @names.escape(source, @locals), **@expression_options)
+      value = klass.new(id: node["id"], text: source && @names.escape(source, @locals), **expression_options(node))
       BPM::DMN.compile!(value, location) unless optional && value.text.blank?
       value
     end

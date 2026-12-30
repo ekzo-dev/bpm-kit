@@ -46,12 +46,12 @@ module BPM::DMN
     engine.compile(source)
   end
 
-  def self.decide(decision_id, definitions: nil, definitions_xml: nil, variables: {}, engine: Engine.new)
+  def self.decide(decision_id, definitions: nil, definitions_xml: nil, variables: {}, engine: Engine.new, warnings: nil)
     if definitions.nil? == definitions_xml.nil?
       raise ArgumentError, "Supply one of definitions or definitions_xml"
     end
     definitions ||= engine.compile(definitions_xml)
-    definitions.evaluate(decision_id, variables: variables)
+    definitions.evaluate(decision_id, variables: variables, warnings: warnings)
   end
 
   def self.compile!(expression, location)

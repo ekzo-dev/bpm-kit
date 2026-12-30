@@ -2,25 +2,28 @@
 
 module BPM::FEEL
   class LiteralExpression
-    attr_reader :id, :text, :version
+    attr_reader :id, :text, :version, :language
 
     def self.from_json(json)
-      new(id: json[:id], text: json[:text], version: json.fetch(:version, DEFAULT_VERSION))
+      fields = json.transform_keys(&:to_s)
+      new(id: fields["id"], text: fields["text"], version: fields.fetch("version", DEFAULT_VERSION),
+        language: fields.fetch("language", :feel))
     end
 
-    def initialize(id: nil, text:, options: nil, version: DEFAULT_VERSION)
+    def initialize(id: nil, text:, options: nil, version: DEFAULT_VERSION, language: :feel)
       raise ArgumentError, "Unsupported FEEL version #{version.inspect}" unless STANDARD_VERSIONS.include?(version)
 
+      @language = Semantics.language(language, version)
       @version = version.frozen? ? version : version.dup.freeze
       @options = options
       @id = id
       @text = text&.strip&.freeze
     end
 
-    # Expressions with the same text and DMN version share a parsed tree.
+    # Expressions with the same text, language and DMN version share a parsed tree.
     def tree
-      @tree ||= BPM::FEEL.tree_cache.fetch(text, version: version) do
-        root = RuntimeTree.json_root(text) || Parser.parse(text).to_runtime(version)
+      @tree ||= BPM::FEEL.tree_cache.fetch(text, version: version, language: language) do
+        root = RuntimeTree.json_root(text) || Parser.parse(text).to_runtime(version, language)
         constant(root)&.prepare_result
         root
       end
@@ -67,7 +70,7 @@ module BPM::FEEL
     end
 
     def functions
-      builtins = LiteralExpression.builtin_functions(version)
+      builtins = LiteralExpression.builtin_functions(version, language)
       custom = (BPM::FEEL.config.functions || {}).to_h.transform_keys(&:to_s)
       builtins.merge(custom)
     end
@@ -88,8 +91,8 @@ module BPM::FEEL
       AST.variables(tree.to_ast).map { |path| path.join(".") }
     end
 
-    def self.builtin_functions(version = DEFAULT_VERSION)
-      BPM::FEEL.config.registry.functions_for(version)
+    def self.builtin_functions(version = DEFAULT_VERSION, language = :feel)
+      BPM::FEEL.config.registry.functions_for(version, language)
     end
 
     def self.standard_builtin_functions
@@ -117,6 +120,7 @@ module BPM::FEEL
     def as_json
       data = { id: id, text: text }
       data[:version] = version unless version == DEFAULT_VERSION
+      data[:language] = language.to_s unless language == :feel
       data
     end
   end

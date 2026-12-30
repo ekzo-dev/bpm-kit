@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module BPM::DMN
-  DecisionTable = Data.define(:id, :hit_policy, :inputs, :outputs, :rules, :aggregation, :types) do
+  DecisionTable = Data.define(:id, :hit_policy, :inputs, :outputs, :rules, :aggregation, :types, :language) do
     def evaluate(variables = {})
       values = inputs.map do |input|
         value = types.coerce(input.input_expression.evaluate(variables), input.type_ref, input.label || input.id)
@@ -55,6 +55,11 @@ module BPM::DMN
       # Aggregations use standard FEEL functions even if an application binds
       # the same name to a custom function in an expression.
       values = matches.map { |result| outputs.first.value(result) }
+      # DMN 1.6 §11.3 specifies the model language for C+ even when
+      # individual output entries use another expression language.
+      if aggregation == "SUM" && language == :bfeel
+        return BPM::FEEL::Semantics::BFEEL::FUNCTIONS.fetch("sum").call(values)
+      end
       result = BPM::FEEL::Builtins::LIST.fetch(aggregation.downcase.to_sym).call(values)
       return result unless result.nil?
 

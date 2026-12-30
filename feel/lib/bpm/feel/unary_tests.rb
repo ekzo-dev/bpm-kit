@@ -3,8 +3,8 @@
 module BPM::FEEL
   class UnaryTests < LiteralExpression
     def tree
-      @tree ||= BPM::FEEL.unary_tests_tree_cache.fetch(text, version: version) do
-        Parser.parse_test(text.nil? || text.empty? ? "-" : text).to_runtime(version)
+      @tree ||= BPM::FEEL.unary_tests_tree_cache.fetch(text, version: version, language: language) do
+        Parser.parse_test(text.nil? || text.empty? ? "-" : text).to_runtime(version, language)
       end
     end
 

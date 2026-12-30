@@ -10,14 +10,18 @@ checks = {
     require "bpm/feel"
     abort if defined?(ActiveSupport) || defined?(BPM::BPMN) || defined?(BPM::DMN) || defined?(Nokogiri)
     abort unless BPM::FEEL.evaluate("amount * 2", variables: { amount: 21 }) == 42
+    abort unless BPM::FEEL::BFEEL.provider.compile("=42 + null").evaluate == 42
     abort unless BPM::FEEL.evaluate("{a: {n: round half up(5.5)}}...n") == [6]
     abort unless BPM::FEEL.evaluate("round half up(5.5)", version: "1.5").nil?
     abort if defined?(BPM::FEEL::Extensions::Camunda)
     abort unless BPM::FEEL.config.extensions.empty?
     require "bpm/feel/extensions/camunda"
     abort unless BPM::FEEL.evaluate('is blank("")').nil?
+    abort unless BPM::FEEL.evaluate('is blank("")', language: :bfeel).nil?
     BPM::FEEL.configure { |config| config.use(BPM::FEEL::Extensions::Camunda) }
     abort unless BPM::FEEL.evaluate('is blank("")')
+    abort unless BPM::FEEL.evaluate('trim("nr ") + 42', language: :bfeel) == "nr42"
+    abort unless BPM::FEEL.evaluate('trim("nr ") + 42').nil?
   RUBY
   "bpm-dmn" => <<~'RUBY',
     require "bpm/dmn"
@@ -34,6 +38,16 @@ checks = {
       </definitions>
     XML
     abort unless current.evaluate("d") == 17
+    business = engine.compile(<<~XML)
+      <definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" name="Sample" namespace="urn:sample"
+                   expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/">
+        <decision name="result" id="d">
+          <literalExpression><text>sum([1, null, 2])</text></literalExpression>
+        </decision>
+      </definitions>
+    XML
+    warnings = []
+    abort unless business.evaluate("d", warnings: warnings) == 3 && warnings.size == 1
     require_relative "dmn/test/tck/suite"
     equality = BPM::DMN::TCK::Suite.new("1.4", filter: "0068-feel-equality").run
     abort unless equality.any? && equality.all?(&:success?)
@@ -63,8 +77,11 @@ checks = {
     engine = BPM::BPMN::Engine.build do |config|
       config.use BPM::BPMN::Zeebe
       config.language BPM::FEEL, default: true
+      config.language BPM::FEEL::BFEEL
       config.decisions = decisions
     end
+    source = File.read("examples/review.bpmn").sub("urn:example:lookup", BPM::FEEL::BFEEL::URI)
+    abort unless engine.start(source.sub("order.approved", "1 + null = 1")).completed?
     sources = %w[business_rule_task_test.bpmn dish.dmn].map { |file| File.read("test/fixtures/files/#{file}") }
     run = engine.context(sources).start(variables: { season: "Spring", guests: 7 })
     run.run_automated_tasks

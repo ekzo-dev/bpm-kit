@@ -33,7 +33,7 @@ The former XML-to-hash representation is outside this API.
   keyed by its variable name. Dependencies see the raw value.
 * UNIQUE rejects overlaps, ANY requires equal results and FIRST stops on the first
   match. PRIORITY and OUTPUT ORDER use ordered literal output values. RULE ORDER
-  and plain COLLECT preserve rule order. COLLECT supports numeric SUM, MIN and
+  and plain COLLECT preserve rule order. COLLECT supports SUM, MIN and
   MAX over mutually comparable FEEL values, and COUNT on one output. ANY and
   ordered policies use FEEL equality, including for temporal values. No match returns the default if present, otherwise nil.
 * Boxed contexts, lists, relations, functions and invocations execute directly.
@@ -79,8 +79,9 @@ output returns its scalar or structured value directly.
 ## Conformance
 
 Each root namespace selects a bundled XSD, diagram namespace and FEEL URI.
+DMN 1.6 also recognizes the [B-FEEL expression language](#b-feel).
 Rules match namespace URIs, including on nested instructions. The default engine
-rejects other language URIs, unregistered extensions and external Java, PMML and ONNX
+rejects unknown language URIs, unregistered extensions and external Java, PMML and ONNX
 execution. Diagram and business metadata do not affect evaluation. Schema hints
 never control schema loading. This implementation covers a subset of DMN and
 does not claim an OMG conformance level.
@@ -111,8 +112,40 @@ are configured separately from XML extensions.
 Run `bundle exec rake tck:dmn` from the repository root. See the
 [DMN TCK results, gaps and commands](test/tck/README.md) for the independent
 1.3, 1.4 and 1.5 suites. The [DMN 1.6 execution review](CONFORMANCE.md)
-maps clauses 6–10 to code, tests and remaining gaps. The repository has
+maps clauses 6–11 to code, tests and remaining gaps. The repository has
 no dedicated upstream TCK corpus for 1.6.
+
+## B-FEEL
+
+DMN 1.6 selects [B-FEEL](../feel/README.md#b-feel) explicitly through
+`expressionLanguage`. A literal expression or unary test may override its
+model's default. Each imported model selects its own language. The default
+remains FEEL. `typeLanguage` is independent and rejects the B-FEEL URI.
+
+```ruby
+xml = <<~XML
+  <definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/"
+               name="Pricing" namespace="urn:pricing"
+               expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/">
+    <decision id="net" name="Net price">
+      <literalExpression><text>price - discount</text></literalExpression>
+    </decision>
+  </definitions>
+XML
+
+model = BPM::DMN::Engine.new(strict: true).compile(xml)
+warnings = []
+model.evaluate("net", variables: { price: 100, discount: nil }, warnings: warnings) # => 100
+warnings.map(&:reason) # => [:null_operand]
+```
+
+Pass a fresh `warnings:` array to `evaluate`, `invoke`, `Engine#decide` or
+`BPM::DMN.decide` to collect FEEL warnings across the call's dependencies.
+Each warning includes a reason and message, with an expression and position
+when available. A strict engine still enforces the declared types and
+table constraints. In a B-FEEL model, COLLECT SUM ignores non-numeric
+outputs after type checks. COUNT counts every matched rule. The table
+uses its model's language even if an output has an explicit local override.
 
 ## XML extensions and failures
 

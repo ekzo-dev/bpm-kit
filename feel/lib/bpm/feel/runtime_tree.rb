@@ -46,23 +46,26 @@ module BPM::FEEL
       nil
     end
 
-    def to_runtime(version = DEFAULT_VERSION)
-      self.class.new(input, interval).load_operands(self, version)
+    def to_runtime(version = DEFAULT_VERSION, language = :feel)
+      # Specialize the executable node once. The grammar and AST stay shared.
+      type = language == :bfeel ? Semantics::BFEEL::NODES.fetch(self.class, self.class) : self.class
+      type.new(input, interval).load_operands(self, version, language)
     end
 
     protected
 
-    def load_operands(source, version)
-      OPERANDS[self.class]&.each do |field|
+    def load_operands(source, version, language)
+      OPERANDS[source.class]&.each do |field|
         child = source.public_send(field)
         # Bare tokens (operators, types and empty parameter lists) need only
         # their source span. Do not retain their grammar modules or parents.
-        operand = child.is_a?(Node) ? child.to_runtime(version) : Treetop::Runtime::SyntaxNode.new(child.input, child.interval)
+        operand = child.is_a?(Node) ? child.to_runtime(version, language) : Treetop::Runtime::SyntaxNode.new(child.input, child.interval)
         instance_variable_set(:"@#{field}", operand)
       end
 
       if source.is_a?(QualifiedName) || source.is_a?(FunctionInvocation) || source.is_a?(PathOperation)
         @standard_version = version
+        @standard_language = language
         @existence_check = Node.existence_check(source)
       end
 
@@ -81,31 +84,31 @@ module BPM::FEEL
       when ContextEntry
         @key_value = source.key_value.freeze
       when ContextLiteral
-        @entries = source.entries.map { |node| node.to_runtime(version) }
+        @entries = source.entries.map { |node| node.to_runtime(version, language) }
         return Constant.context(self, @entries) || self
       when List
-        @expressions = source.expressions.map { |node| node.to_runtime(version) }
+        @expressions = source.expressions.map { |node| node.to_runtime(version, language) }
         return Constant.list(self, @expressions) || self
       when PositionalParameters
-        @expressions = source.expressions.map { |node| node.to_runtime(version) }
+        @expressions = source.expressions.map { |node| node.to_runtime(version, language) }
       when PositiveUnaryTests
-        @unary_tests = source.unary_tests.map { |node| node.to_runtime(version) }
+        @unary_tests = source.unary_tests.map { |node| node.to_runtime(version, language) }
       when ExpressionUnaryTest
         @contains_input_placeholder = source.contains_input_placeholder?
       when Disjunction, Conjunction
-        @operands = source.operands.map { |node| node.to_runtime(version) }
+        @operands = source.operands.map { |node| node.to_runtime(version, language) }
       when Addition, Multiplication
-        @operations = source.operations.map { |op, operand| [op, operand.to_runtime(version)] }
+        @operations = source.operations.map { |op, operand| [op, operand.to_runtime(version, language)] }
       when Exponentiation
-        @exponents = source.exponents.map { |node| node.to_runtime(version) }
+        @exponents = source.exponents.map { |node| node.to_runtime(version, language) }
       when PostfixExpression
-        @operations = source.operations.map { |node| node.to_runtime(version) }
+        @operations = source.operations.map { |node| node.to_runtime(version, language) }
       when ForExpression, QuantifiedExpression
-        @iteration_contexts = source.iteration_contexts.map { |node| node.to_runtime(version) }
+        @iteration_contexts = source.iteration_contexts.map { |node| node.to_runtime(version, language) }
       when FunctionDefinition
         @parameters = source.parameters
       when NamedParameters
-        @parameters = source.parameters.map { |node| node.to_runtime(version) }
+        @parameters = source.parameters.map { |node| node.to_runtime(version, language) }
       when Parenthesized
         return @expr if @expr.is_a?(Constant)
       end

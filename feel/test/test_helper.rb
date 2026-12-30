@@ -11,14 +11,19 @@ require "bpm/feel/extensions/camunda"
 raise "FEEL loaded a workflow dependency" if defined?(BPM::BPMN) || defined?(BPM::DMN)
 raise "ActiveSupport must not be loaded by the FEEL tests" if defined?(ActiveSupport) && !ENV["FEEL_INTEROP"]
 
-class Minitest::Spec
-  before :each do
+# Both spec-style examples and Minitest::Test cases share this process.
+# A previous example may have enabled strict mode or installed functions.
+class Minitest::Test
+  def before_setup
+    super
     BPM::FEEL.config.functions = {}
     BPM::FEEL.config.strict = false
     BPM::FEEL.config.time_zone = nil
     BPM::FEEL.config.extensions = []
   end
+end
 
+class Minitest::Spec
   # Pins the current time (Time.now) during the block.
   def travel_to(time)
     original = Time.method(:now)

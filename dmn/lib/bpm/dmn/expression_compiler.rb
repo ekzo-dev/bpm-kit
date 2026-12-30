@@ -84,10 +84,11 @@ module BPM::DMN
       target = expressions(node).first
       if target&.name == "literalExpression"
         name = child(target, "text")&.content&.strip
-        if name.present? && BPM::FEEL::RootScope.function(name, @vocabulary.version)
+        options = expression_options(target)
+        if name.present? && BPM::FEEL::RootScope.function(name, @vocabulary.version, options[:language])
           # A built-in may have spaces in its name and can be shadowed
           # by a model function in the current scope.
-          callee = BPM::FEEL::LiteralExpression.new(text: "`#{name}`", **@expression_options)
+          callee = BPM::FEEL::LiteralExpression.new(text: "`#{name}`", **options)
           return Boxed::Invocation.new(BPM::DMN.compile!(callee, location), bindings, name)
         end
       end

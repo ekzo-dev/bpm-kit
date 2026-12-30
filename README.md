@@ -12,7 +12,8 @@ repository with its own dependencies. The root Gemfile is for development.
 | [bpm-bpmn-zeebe](bpmn-zeebe/README.md) | `bpm/bpmn/zeebe` | `BPM::BPMN::Zeebe` | bpm-bpmn |
 
 The FEEL interpreter and grammar come from the Ekzo workflow-kit fork. DMN has
-a standalone XML compiler and uses FEEL to evaluate decisions. BPMN supports
+a standalone XML compiler and uses FEEL to evaluate decisions. DMN 1.6 can
+select [B-FEEL](dmn/README.md#b-feel) per model or expression. BPMN supports
 pluggable languages, decision providers and extensions. Installing or requiring
 a gem leaves the vocabulary of existing engines unchanged. Register
 [optional FEEL function sets](feel/README.md#extensions) explicitly to enable
@@ -50,8 +51,8 @@ The suites run in separate processes to detect unintended dependencies.
 [`rake tck:feel`](feel/test/tck/README.md) translates the models to FEEL.
 [`rake tck:dmn`](dmn/test/tck/README.md) compiles the original DMN 1.3, 1.4 and 1.5
 XML and checks the public decision API. Both use the same scoring rules with
-independent baselines. [DMN 1.6](dmn/CONFORMANCE.md) has separate XML and FEEL
-regression tests. `rake tck` checks values by default. Set
+independent baselines. [DMN 1.6](dmn/CONFORMANCE.md) has separate XML, FEEL
+and [B-FEEL](feel/README.md#b-feel) regression tests. `rake tck` checks values by default. Set
 `TCK_PROFILE=diagnostic` for strict evaluation and error checks. Each profile
 includes known gaps. Set `STRICT=1` to require every selected case to pass.
 `rake tck:compare` compares FEEL and DMN 1.5 results by test file and case ID.
@@ -134,6 +135,45 @@ for conditions, loop cardinalities, timers and script tasks. The standalone
 it with `default: true` also enables FEEL for unqualified formal expressions.
 The FEEL provider accepts a leading `=` in formal expressions. In attributes
 the marker distinguishes expressions from static strings.
+
+### B-FEEL in BPMN
+
+Register [B-FEEL](feel/README.md#b-feel) separately to let a model opt in.
+Both providers use the same typed variable codec. No DMN engine is required.
+
+```ruby
+require "bpm/bpmn"
+require "bpm/feel"
+
+engine = BPM::BPMN::Engine.build do |config|
+  config.language BPM::FEEL, default: true
+  config.language BPM::FEEL::BFEEL
+end
+```
+
+For one gateway condition, declare the formal expression type and set
+`language`. This condition is true for `price = 120` and `discount = null`.
+
+```xml
+<bpmn:conditionExpression
+    xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:type="bpmn:tFormalExpression"
+    language="https://www.omg.org/spec/DMN/20240513/B-FEEL/">
+  price - discount &gt; 100
+</bpmn:conditionExpression>
+```
+
+To select B-FEEL for all formal expressions in a document, use
+`expressionLanguage="https://www.omg.org/spec/DMN/20240513/B-FEEL/"` on
+`definitions`. To switch one expression back to FEEL, set
+`language="https://www.omg.org/spec/DMN/20191111/FEEL/"` on that expression.
+Timers and loop cardinalities use the same precedence. A BPMN script task
+selects its provider using `scriptFormat`. Zeebe mappings and Zeebe scripts
+always use their registered FEEL provider. Each DMN document chooses its own
+expression language.
+
+### Decision providers
 
 A decision provider implements `decide(id, definitions:, variables:)`. Providers
 that load documents implement `accept?(root)` and `compile(document)`. A provider

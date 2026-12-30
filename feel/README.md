@@ -243,6 +243,44 @@ Other shared semantics include the following.
   precision and `is()` also distinguishes zone identities.
 * `(=10)` retains its unary operator and compares unequal to `[10..10]`.
 
+### B-FEEL
+
+[Business Friendly Enough Expression Language](https://www.omg.org/spec/DMN/1.6/PDF#page=179)
+uses the FEEL grammar and changes how operators and built-ins handle missing
+or incompatible inputs. FEEL is the default. Pass `language: :bfeel` with
+DMN 1.6 to `compile`, `compile_test`, `evaluate`, `test` or `AST.from_text`.
+The compiler binds the language and edition before evaluation. Both survive
+`as_json` and `from_json`. Multi-word references still require backticks.
+
+```ruby
+expression = BPM::FEEL.compile("price - discount", language: :bfeel)
+warnings = []
+expression.evaluate({ price: 100, discount: nil }, warnings: warnings) # => 100
+warnings.map(&:reason)                                                # => [:null_operand]
+BPM::FEEL.evaluate('sum([1, null, "2", 3])', language: :bfeel)         # => 4
+BPM::FEEL.test("x", "!= 1", language: :bfeel)                         # => true
+```
+
+| Operation | B-FEEL behavior |
+| --- | --- |
+| Incompatible comparison | False, except `!=` returns true |
+| Built-in with a fixed result type | A type-specific default such as zero, false, an empty string, an empty list or a date at the Unix epoch |
+| `sum`, `mean`, `median`, `product`, `stddev`, `mode` | Ignore non-numeric entries. `count` still counts every item |
+| Arithmetic | Apply normal FEEL operations first, then the conversions in §§11.9–11.11 |
+| Missing data | A null literal, a null field or an absent key read by `get value` can still return null |
+
+The language applies only to standard functions. Application functions and
+[extensions](#extensions) retain their own behavior. `strict: true` still
+reports unknown names and invalid signatures. B-FEEL conversions and defaults
+produce warnings even in strict mode when a `warnings:` array is supplied.
+For example, `number("bad") <= 1000` can return true because the conversion
+returns zero. Validate external data before using such predicates for routing.
+
+To expose B-FEEL to a [BPMN engine](../README.md#b-feel-in-bpmn), register
+`BPM::FEEL::BFEEL` as a language. The provider advertises
+`BPM::FEEL::BFEEL::URI` and shares the FEEL value codec. Loading `bpm/feel`
+keeps BPMN and DMN optional.
+
 ### Errors
 
 All errors raised by the gem are subclasses of `BPM::FEEL::Error`:
@@ -321,7 +359,7 @@ tests.test(5)  # => true
 tests.test(20) # => false
 ```
 
-`BPM::FEEL.evaluate` and `BPM::FEEL.test` use the same cache, so repeatedly evaluating the same text is cheap too. The thread-safe LRU cache uses both expression text and DMN version as its key. Threads can share compiled expressions. Its size is configurable (`0` disables it):
+`BPM::FEEL.evaluate` and `BPM::FEEL.test` use the same cache, so repeatedly evaluating the same text is cheap too. The thread-safe LRU cache uses expression text, language and DMN version as its key. Threads can share compiled expressions. Its size is configurable (`0` disables it):
 
 ```ruby
 BPM::FEEL.configure do |config|

@@ -80,10 +80,10 @@ module BPM::DMN
       true
     end
 
-    def decide(id, definitions:, variables: {}, inputs_by_namespace: {})
+    def decide(id, definitions:, variables: {}, inputs_by_namespace: {}, warnings: nil)
       raise EvaluationError, "Unknown decision #{id.inspect}" unless model?(definitions)
 
-      definitions.evaluate(id, variables: variables, inputs_by_namespace: inputs_by_namespace)
+      definitions.evaluate(id, variables: variables, inputs_by_namespace: inputs_by_namespace, warnings: warnings)
     end
 
     # Only the caller supplies sources. A model's locationURI is never opened.

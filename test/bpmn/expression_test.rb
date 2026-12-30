@@ -124,6 +124,63 @@ module BPM::BPMN
       end
     end
 
+    describe "B-FEEL in formal expressions" do
+      def profile
+        @profile ||= Engine.build do |config|
+          config.language BPM::FEEL, default: true
+          config.language BPM::FEEL::BFEEL
+          config.use Zeebe
+        end
+      end
+
+      def route(xml)
+        profile.validate(xml)
+        model = profile.compile(xml, mode: :runtime)
+        execution = profile.start(model, variables: { total: 15, discount: nil, items: [] })
+        execution.child_by_step_id("Script").run
+        execution.child_by_step_id("Gateway").tokens_out
+      end
+
+      it "selects the local language before the document language and the profile default" do
+        source = process_xml(condition: "total - discount &gt; 10")
+        business = source.sub("targetNamespace=", %(expressionLanguage="#{BPM::FEEL::BFEEL::URI}" targetNamespace=))
+        assert_same BPM::FEEL, profile.registry.codec
+        assert_equal ["Flow_Low"], route(source)
+        assert_equal ["Flow_High"], route(business)
+        assert_equal ["Flow_Low"], route(business.sub("xsi:type=", %(language="#{BPM::FEEL::URI}" xsi:type=)))
+        assert_equal ["Flow_High"], route(source.sub("xsi:type=", %(language="#{BPM::FEEL::BFEEL::URI}" xsi:type=)))
+        assert_equal ["Flow_Low"], route(source)
+      end
+
+      it "keeps Zeebe mappings and scripts in FEEL inside a B-FEEL document" do
+        source = process_xml(condition: "=total + null = 15", input_source: "=total + null", script: "=total + null")
+        xml = source.sub("targetNamespace=", %(expressionLanguage="#{BPM::FEEL::BFEEL::URI}" targetNamespace=))
+        execution = profile.start(xml, variables: { total: 15, items: [] })
+        script = execution.child_by_step_id("Script")
+        assert_nil script.local_variables.fetch("local_total")
+        script.run
+        assert_nil execution.variables.fetch("doubled")
+        assert_equal ["Flow_High"], execution.child_by_step_id("Gateway").tokens_out
+      end
+
+      it "validates B-FEEL without filling caches and rejects it without the provider" do
+        source = process_xml(condition: "=total + null = 15")
+        xml = source.sub("xsi:type=", %(language="#{BPM::FEEL::BFEEL::URI}" xsi:type=))
+        BPM::FEEL.clear_expression_cache
+        profile.validate(xml)
+        invalid = xml.sub("total + null = 15", "total +")
+        error = assert_raises(BPM::FEEL::SourceError) { profile.validate(invalid) }
+        assert_equal "Flow_High", error.element_id
+        assert_equal "conditionExpression", error.attribute
+        assert_equal 0, BPM::FEEL.expression_cache.size
+        assert_equal 0, BPM::FEEL.tree_cache.size
+        assert_raises(BPM::FEEL::SourceError) { profile.compile(invalid, mode: :runtime) }
+        %i[validate runtime both].each do |mode|
+          assert_raises(UnsupportedInstruction) { engine.compile(xml, mode: mode) }
+        end
+      end
+    end
+
     describe "when a process is executed" do
       it "replaces the original list with the empty filter result before the next gateway" do
         xml = process_xml(script: "=records[item.active]", result_variable: "records", condition: "=count(records) = 1")

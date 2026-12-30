@@ -42,8 +42,12 @@ module BPM::FEEL
     #   #      left: { type: "name", path: ["age"] }, right: { type: "number", value: 18 } }
     #
     # Raises FEEL::SyntaxError if the text is not valid.
-    def from_text(text, unary_tests: false, version: DEFAULT_VERSION)
-      expression = unary_tests ? BPM::FEEL.compile_test(text, version: version) : BPM::FEEL.compile(text, version: version)
+    def from_text(text, unary_tests: false, version: DEFAULT_VERSION, language: :feel)
+      expression = if unary_tests
+        BPM::FEEL.compile_test(text, version: version, language: language)
+      else
+        BPM::FEEL.compile(text, version: version, language: language)
+      end
       expression.tree.to_ast
     end
 

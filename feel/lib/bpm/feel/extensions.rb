@@ -21,17 +21,19 @@ module BPM::FEEL
 
         @earlier_functions = @functions.freeze
         @functions = @earlier_functions.merge(Builtins::DMN16).freeze
+        @bfeel_functions = @functions.merge(Semantics::BFEEL::FUNCTIONS).freeze
         @accepts_missing.freeze
         @nullable.freeze
         @names = {}.compare_by_identity
-        [@earlier_functions, Builtins::DMN16].each do |table|
+        [@earlier_functions, Builtins::DMN16, Semantics::BFEEL::FUNCTIONS].each do |table|
           table.each { |name, fn| @names[fn] ||= name }
         end
         @names.freeze
         freeze
       end
 
-      def functions_for(version)
+      def functions_for(version, language = :feel)
+        return @bfeel_functions if language == :bfeel
         version == "1.6" ? functions : @earlier_functions
       end
 
