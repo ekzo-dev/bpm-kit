@@ -58,9 +58,10 @@ module BPM::BPMN
         "definitions" => %w[targetNamespace exporter exporterVersion expressionLanguage typeLanguage],
         "messageFlow" => %w[sourceRef targetRef messageRef], "participantMultiplicity" => %w[minimum maximum],
         "association" => %w[sourceRef targetRef associationDirection], "textAnnotation" => %w[textFormat],
-        "process" => %w[isExecutable], "subProcess" => %w[triggeredByEvent],
-        "sequenceFlow" => %w[sourceRef targetRef], "error" => %w[errorCode],
-        "escalation" => %w[escalationCode], "itemDefinition" => %w[structureRef],
+        "resourceParameter" => %w[type isRequired], "resourceParameterBinding" => %w[parameterRef],
+        "process" => %w[isExecutable isClosed processType definitionalCollaborationRef], "subProcess" => %w[triggeredByEvent],
+        "sequenceFlow" => %w[sourceRef targetRef isImmediate], "error" => %w[errorCode],
+        "escalation" => %w[escalationCode], "itemDefinition" => %w[structureRef isCollection itemKind],
         "adHocSubProcess" => %w[ordering cancelRemainingInstances],
         "eventBasedGateway" => %w[instantiate eventGatewayType],
         "startEvent" => %w[isInterrupting parallelMultiple], "intermediateCatchEvent" => %w[parallelMultiple],
@@ -147,9 +148,18 @@ module BPM::BPMN
           @definitions.add(entry, @definitions.public_send(collection))
           if type == Process
             entry.is_executable = boolean(node["isExecutable"])
+            entry.process_type = node["processType"] || "None"
+            entry.collaboration_ref = reference(node, node["definitionalCollaborationRef"])
+            entry.invalid!("A public process cannot be executable") if entry.is_executable && entry.process_type == "Public"
           end
           read_children(node, entry)
           read_declaration(node, entry)
+        end
+        @definitions.item_definitions.each { |item| item.schema = @definitions.schemas[item.type_namespace] }
+        @definitions.messages.each do |message|
+          next unless message.item_ref
+          message.item_type = @definitions.item_definition_by_id(message.item_ref)
+          message.invalid!("Unknown message type") unless message.item_type
         end
         @definitions.global_tasks.each { |task| task.resolve_resources(@definitions) }
         @definitions.resolve_correlation
@@ -164,11 +174,16 @@ module BPM::BPMN
 
       def read_import(node)
         uri = node["namespace"]
-        unsupported!(node) unless node["importType"] == Document::MODEL
+        unsupported!(node) unless [Document::MODEL, ItemDefinition::XSD, WSDL].include?(node["importType"])
         source = @engine.registry.imports[uri]
         raise InvalidDefinitionError, "Unbound BPMN import #{uri.inspect}" unless source
-        if @ancestors.include?(uri) || @definitions.imports.key?(uri) || uri == @definitions.target_namespace
+        if @ancestors.include?(uri) || @definitions.imports.key?(uri) || @definitions.schemas.key?(uri) || @definitions.ports.key?(uri) || uri == @definitions.target_namespace
           raise InvalidDefinitionError, "Duplicate or circular BPMN import #{uri.inspect}"
+        end
+        return read_ports(source, uri) if node["importType"] == WSDL
+        if node["importType"] == ItemDefinition::XSD
+          @definitions.schemas[uri] = ItemDefinition.schema(source, uri)
+          return
         end
         compiler = Compiler.new(@engine, @mode, ancestors: @ancestors + [@definitions.target_namespace])
         imported = compiler.compile(Document.parse(source))
@@ -198,6 +213,15 @@ module BPM::BPMN
           next if name == "id" || name == "name" || ATTRIBUTES[owner]&.include?(name)
 
           case name
+          when "implementation"
+            if element.instance_of?(ServiceTask) && node["operationRef"] && @engine.registry.operations.key?(attr.value)
+              element.implementation_uri = attr.value
+              next
+            end
+            if element.is_a?(Activity) && %w[##unspecified ##WebService].include?(attr.value)
+              element.implementation_uri = attr.value
+              next
+            end
           when "startQuantity", "completionQuantity"
             if element.is_a?(Activity) || element.is_a?(SubProcess)
               count = Integer(attr.value, 10, exception: false)
@@ -239,6 +263,13 @@ module BPM::BPMN
           entry.code_expression = entry.prepare_expression(@mode, "escalationCode", entry.escalation_code)
         when ItemDefinition
           entry.structure_ref = node["structureRef"]
+          entry.kind = node["itemKind"] || "Information"
+          entry.collection = boolean(node["isCollection"])
+          if entry.structure_ref
+            prefix, = split_name(entry.structure_ref)
+            entry.type_namespace = namespace(node, prefix) if prefix
+            entry.invalid!("Unknown structure namespace") if prefix && !entry.type_namespace
+          end
         end
       end
 
@@ -260,6 +291,24 @@ module BPM::BPMN
             role.kind = child.name
             read_children(child, role)
             element.add_role(role)
+          when "resourceParameter"
+            parameter = build(child, ResourceParameter)
+            parameter.invalid!("A resource parameter needs an id") unless parameter.id
+            parameter.type_ref = reference(child, child["type"])
+            parameter.required = boolean(child["isRequired"])
+            element.parameters[parameter.id] = parameter
+          when "resourceParameterBinding"
+            binding = build(child, Element)
+            ref = reference(child, child["parameterRef"])
+            expression = child.element_children.first
+            standard!(expression, binding) if expression
+            binding.invalid!("Expected parameter expression") unless expression&.name == "expression"
+            binding.invalid!("Duplicate parameter binding") if element.bindings.key?(ref)
+            element.bindings[ref] = formal_expression(expression, binding)
+          when "operationRef"
+            unsupported!(child, element) unless element.is_a?(MessageEventDefinition)
+            leaf!(child, element)
+            element.operation_ref = reference(child, child.content)
           when "resourceRef"
             leaf!(child, element)
             element.resource_ref = reference(child, child.content)
@@ -523,6 +572,10 @@ module BPM::BPMN
           end
         end
         provider = @engine.language(uri)
+        if provider.respond_to?(:with_namespaces)
+          prefixes = node.namespace_scopes.filter_map { |ns| [ns.prefix, ns.href] if ns.prefix }.to_h
+          provider = provider.with_namespaces(prefixes)
+        end
         text = provider.formal_source(text, explicit: !uri.nil?) if provider.respond_to?(:formal_source)
         # A publisher can schedule a timer start before the first execution.
         if @mode == :validate && element.is_a?(TimerEventDefinition)
@@ -536,7 +589,7 @@ module BPM::BPMN
         unsupported!(node.element_children.first, element) if node.element_children.any?
         node.attribute_nodes.each do |attr|
           next if !attr.namespace && attr.name == "id"
-          next if !attr.namespace && attr.name == "language" && %w[expression dataPath messagePath transformation loopCardinality loopCondition activationCondition completionCondition condition conditionExpression timeDate timeDuration timeCycle].include?(node.name)
+          next if !attr.namespace && attr.name == "language" && %w[expression from to dataPath messagePath transformation loopCardinality loopCondition activationCondition completionCondition condition conditionExpression timeDate timeDuration timeCycle].include?(node.name)
           if attr.namespace&.href == Document::XSI && attr.name == "type"
             prefix, local = split_name(attr.value)
             next if local == "tFormalExpression" && namespace(node, prefix) == Document::MODEL

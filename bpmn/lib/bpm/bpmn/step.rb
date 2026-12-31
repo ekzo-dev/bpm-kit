@@ -39,6 +39,10 @@ module BPM::BPMN
         next unless role.resource_ref
         role.resource = definitions.lookup(role.resource_ref, Resource)
         role.invalid!("Unknown resource #{role.resource_ref.inspect}") unless role.resource
+        parameters = role.resource.parameters
+        role.invalid!("Unknown resource parameter") unless (role.bindings.keys - parameters.keys).empty?
+        missing = parameters.select { |id, param| param.required && !role.bindings.key?(id) }
+        role.invalid!("Missing resource parameter #{missing.keys.first}") if missing.any?
       end
     end
 
@@ -98,7 +102,7 @@ module BPM::BPMN
   end
 
   class Activity < Step
-    attr_accessor :operation_ref, :operation
+    attr_accessor :operation_ref, :operation, :implementation_uri
   end
 
   class MultiInstance < Element

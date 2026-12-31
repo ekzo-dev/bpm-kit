@@ -28,6 +28,12 @@ PATH
       treetop (~> 1.6, >= 1.6.14)
       tzinfo (~> 2.0)
 
+PATH
+  remote: xpath
+  specs:
+    bpm-xpath (0.1.0)
+      nokogiri (~> 1.18)
+
 GEM
   remote: https://rubygems.org/
   specs:
@@ -93,6 +99,7 @@ DEPENDENCIES
   bpm-bpmn-zeebe!
   bpm-dmn!
   bpm-feel!
+  bpm-xpath!
   minitest (~> 5.25)
   rake
 

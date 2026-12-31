@@ -6,6 +6,11 @@ require "tmpdir"
 # Install the actual package files offline. Each check starts in a fresh Ruby
 # process with no Bundler checkout paths or project load paths.
 checks = {
+  "bpm-xpath" => <<~'RUBY',
+    require "bpm/xpath"
+    abort if defined?(BPM::BPMN) || defined?(BPM::FEEL)
+    abort unless BPM::XPath.evaluate("sum($lines/n)", variables: {lines: [{n: 2}, {n: 3}]}) == 5
+  RUBY
   "bpm-feel" => <<~'RUBY',
     require "bpm/feel"
     abort if defined?(ActiveSupport) || defined?(BPM::BPMN) || defined?(BPM::DMN) || defined?(Nokogiri)

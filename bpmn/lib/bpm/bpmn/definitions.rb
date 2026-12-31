@@ -5,7 +5,7 @@ module BPM::BPMN
     include Correlation
     attr_reader :correlation_keys, :correlation_properties
     attr_accessor :target_namespace, :exporter, :exporter_version, :expression_language
-    attr_reader :resources, :global_tasks, :imports, :interfaces, :data_stores, :collaborations, :processes, :messages, :errors, :signals, :escalations, :item_definitions
+    attr_reader :ports, :schemas, :resources, :global_tasks, :imports, :interfaces, :data_stores, :collaborations, :processes, :messages, :errors, :signals, :escalations, :item_definitions
 
     def self.from_xml(source, engine: Engine.new, mode: :both)
       document = XML::Document.parse(source)
@@ -17,7 +17,7 @@ module BPM::BPMN
       @processes, @messages, @errors, @signals, @escalations, @item_definitions = [], [], [], [], [], []
       @interfaces, @data_stores, @collaborations = [], [], []
       @resources, @global_tasks = [], []
-      @imports, @records = {}, {}
+      @imports, @records, @schemas, @ports = {}, {}, {}, {}
       @correlation_keys, @correlation_properties = [], []
     end
 

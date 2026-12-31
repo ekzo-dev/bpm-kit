@@ -1,11 +1,12 @@
 # BPM Kit
 
-BPM Kit provides three independent entry points and a Zeebe extension.
-The four gems share the Ruby namespace `BPM`. Each can be installed from this
+BPM Kit provides four independent entry points and a Zeebe extension.
+The five gems share the Ruby namespace `BPM`. Each can be installed from this
 repository with its own dependencies. The root Gemfile is for development.
 
 | Gem | Require | Ruby API | Dependencies within this repository |
 | --- | --- | --- | --- |
+| [bpm-xpath](xpath/README.md) | `bpm/xpath` | `BPM::XPath` | None |
 | [bpm-feel](feel/README.md) | `bpm/feel` | `BPM::FEEL` | None |
 | [bpm-dmn](dmn/README.md) | `bpm/dmn` | `BPM::DMN` | bpm-feel |
 | [bpm-bpmn](bpmn/README.md) | `bpm/bpmn` | `BPM::BPMN` | None |

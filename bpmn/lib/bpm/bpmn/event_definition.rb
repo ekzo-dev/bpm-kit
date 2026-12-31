@@ -97,7 +97,7 @@ module BPM::BPMN
   end
 
   class MessageEventDefinition < EventDefinition
-    attr_accessor :message_ref, :message
+    attr_accessor :message_ref, :message, :operation_ref, :operation
 
     def execute(execution)
       if execution.step.is_throwing?

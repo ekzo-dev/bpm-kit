@@ -1,0 +1,91 @@
+# frozen_string_literal: true
+
+require "bigdecimal"
+require "date"
+require "time"
+
+module BPM::BPMN
+  class ItemDefinition
+    XSD = "http://www.w3.org/2001/XMLSchema"
+    INTEGER_LIMITS = {
+      "integer" => (nil..nil), "positiveInteger" => (1..), "negativeInteger" => (..-1),
+      "nonNegativeInteger" => (0..), "nonPositiveInteger" => (..0),
+      "byte" => (-128..127), "short" => (-32768..32767), "int" => (-2**31...2**31),
+      "long" => (-2**63...2**63), "unsignedInt" => (0...2**32), "unsignedLong" => (0...2**64),
+      "unsignedShort" => (0...65536), "unsignedByte" => (0...256)
+    }.freeze
+    SCALAR = %w[anyType string normalizedString token boolean decimal double float date dateTime time].freeze
+
+    attr_accessor :schema
+
+    def self.schema(source, uri)
+      document = XML::Document.parse(source)
+      root = document.root
+      unless root.namespace&.href == XSD && root.name == "schema" && root["targetNamespace"] == uri
+        raise InvalidDefinitionError, "Schema namespace mismatch"
+      end
+      if document.at_xpath("//xs:include|//xs:import|//xs:redefine|//xs:override", "xs" => XSD)
+        raise InvalidDefinitionError, "Nested XSD imports are not allowed"
+      end
+      Nokogiri::XML::Schema(document.to_xml)
+    rescue Nokogiri::XML::SyntaxError => error
+      raise InvalidDefinitionError, error.message
+    end
+
+    def validate_type!
+      return if schema || !structure_ref || kind == "Physical"
+      name = structure_ref.split(":").last
+      unless type_namespace == XSD && (INTEGER_LIMITS.key?(name) || SCALAR.include?(name))
+        invalid!("Unsupported item structure #{structure_ref.inspect}")
+      end
+    end
+
+    # Convert XML lexical values at association boundaries. Do not silently
+    # truncate numbers, wrap collections or treat a missing value as false.
+    def convert(value)
+      return value if value.nil? || !structure_ref || kind == "Physical"
+      name = structure_ref.split(":").last
+      if schema
+        document = XML::Document.parse(value.to_s)
+        unless document.root.name == name && document.root.namespace&.href == type_namespace && schema.valid?(document)
+          raise ExecutionError, "Invalid XML payload for #{id}"
+        end
+        return value
+      end
+      raw = value.to_s.strip
+      if (limits = INTEGER_LIMITS[name])
+        raise ArgumentError unless /\A[+-]?\d+\z/.match?(raw)
+        number = Integer(raw, 10)
+        raise ArgumentError unless limits.cover?(number)
+        return number
+      end
+      case name
+      when "boolean" then { "true" => true, "1" => true, "false" => false, "0" => false }.fetch(raw)
+      when "decimal"
+        raise ArgumentError unless /\A[+-]?(?:\d+(?:\.\d*)?|\.\d+)\z/.match?(raw) || value.is_a?(BigDecimal)
+        number = BigDecimal(raw)
+        raise ArgumentError unless number.finite?
+        number
+      when "float", "double"
+        number = Float(raw)
+        raise ArgumentError unless number.finite?
+        number
+      when "date"
+        raise ArgumentError unless /\A\d{4}-\d{2}-\d{2}(?:Z|[+-]\d\d:\d\d)?\z/.match?(raw)
+        Date.iso8601(raw[0, 10])
+        raw
+      when "time", "dateTime"
+        Time.iso8601(name == "time" ? "2000-01-01T#{raw}" : raw)
+        raw
+      when "string", "normalizedString", "token"
+        raise ArgumentError if value.is_a?(Array) || value.is_a?(Hash)
+        return value.to_s if name == "string"
+        text = value.to_s.tr("\t\r\n", " ")
+        name == "token" ? text.strip.squeeze(" ") : text
+      else value
+      end
+    rescue ArgumentError, KeyError, TypeError
+      raise ExecutionError, "Invalid value for item #{id} (#{structure_ref})"
+    end
+  end
+end

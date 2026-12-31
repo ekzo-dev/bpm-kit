@@ -222,6 +222,10 @@ module BPM::BPMN
     def select_outputs
       @output_set = step.io_sets["outputSet"].find { |group| group.available?(variables) }
       if @output_set
+        @output_set.items.each do |item|
+          key = item.variable_name
+          variables[key] = item.convert(variables[key]) if variables.key?(key)
+        end
         @wait_reason = nil
         return true
       end
@@ -841,7 +845,7 @@ module BPM::BPMN
             next unless mapping.sources.all? { |source| source.available?(self) }
             values[key] = mapping.value(self)
           elsif scope_variables.key?(key)
-            values[key] = scope_variables[key]
+            values[key] = item.convert(scope_variables[key])
           end
         end
         return values.slice(*group.items.map(&:variable_name)) if group.available?(values)

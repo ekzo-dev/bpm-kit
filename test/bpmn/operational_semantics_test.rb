@@ -547,5 +547,89 @@ module BPM::BPMN
       end
       assert root.completed?
     end
+
+    it "resolves an explicit definitional collaboration and the standard operation selector" do
+      xml = model('<receiveTask id="receive" implementation="##WebService" messageRef="m"/>', <<~XML)
+        <message id="m" name="Order"/>
+        <collaboration id="exchange"><participant id="pool" processRef="p"/></collaboration>
+      XML
+      xml = xml.sub('isExecutable="true"', 'isExecutable="true" processType="Private" definitionalCollaborationRef="exchange"')
+      process = engine.compile(xml).processes.first
+      assert_equal "Private", process.process_type
+      assert_equal "exchange", process.collaboration.id
+      assert_equal "##WebService", process.receive_tasks.first.implementation_uri
+      assert_raises(InvalidDefinitionError) { engine.compile(xml.sub('Ref="exchange"', 'Ref="missing"')) }
+      assert_raises(UnsupportedInstruction) { engine.compile(xml.sub("##WebService", "urn:unregistered")) }
+    end
+
+    it "evaluates typed input, rejects overflow and builds an output field by assignment" do
+      xml = model(<<~XML, '<itemDefinition id="number" xmlns:xs="http://www.w3.org/2001/XMLSchema" structureRef="xs:byte"/>')
+        <dataObject id="amount" itemSubjectRef="number"/><dataObject id="answer"/>
+        <task id="work">
+          <ioSpecification><dataInput id="quantity"/><dataOutput id="value"/><inputSet/><outputSet/></ioSpecification>
+          <dataInputAssociation><sourceRef>amount</sourceRef><targetRef>quantity</targetRef></dataInputAssociation>
+          <dataOutputAssociation><targetRef>answer</targetRef>
+            <assignment><from xsi:type="tFormalExpression">value + 1</from><to>answer.details.total</to></assignment>
+          </dataOutputAssociation>
+        </task>
+      XML
+      root = engine.start(xml, variables: {amount: "12"})
+      assert_equal 12, root.waiting_tasks.first.local_variables.fetch("quantity")
+      root.waiting_tasks.first.signal({value: 20})
+      assert_equal 21, root.variables.dig("answer", "details", "total")
+      assert_raises(ExecutionError) { engine.start(xml, variables: {amount: "128"}) }
+    end
+
+    it "uses registered XML schemas and refuses nested locations" do
+      schema = <<~XML
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:order">
+          <xs:element name="quantity" type="xs:positiveInteger"/>
+        </xs:schema>
+      XML
+      xml = model(<<~XML, '<import namespace="urn:order" location="ignored" importType="http://www.w3.org/2001/XMLSchema"/><itemDefinition id="amount" xmlns:a="urn:order" structureRef="a:quantity"/>')
+        <dataObject id="source" itemSubjectRef="amount"/>
+        <task id="work">
+          <ioSpecification><dataInput id="i"/><inputSet/><outputSet/></ioSpecification>
+          <dataInputAssociation><sourceRef>source</sourceRef><targetRef>i</targetRef></dataInputAssociation>
+        </task>
+      XML
+      bound = Engine.new { |profile| profile.import("urn:order", schema) }
+      value = '<quantity xmlns="urn:order">14</quantity>'
+      assert_equal value, bound.start(xml, variables: {source: value}).waiting_tasks.first.local_variables["i"]
+      assert_raises(ExecutionError) { bound.start(xml, variables: {source: value.sub("14", "-1")}) }
+      unsafe = schema.sub("<xs:element", '<xs:include schemaLocation="ignored"/><xs:element')
+      assert_raises(InvalidDefinitionError) { Engine.new { |profile| profile.import("urn:order", unsafe) }.compile(xml) }
+    end
+
+    it "evaluates required parameters for the host resource resolver" do
+      xml = model(<<~XML, '<resource id="team" name="Team"><resourceParameter id="unit" name="department" isRequired="true"/></resource>')
+        <userTask id="review"><potentialOwner id="owners"><resourceRef>team</resourceRef>
+          <resourceParameterBinding parameterRef="unit"><expression xsi:type="tFormalExpression">department</expression></resourceParameterBinding>
+        </potentialOwner></userTask>
+      XML
+      root = engine.start(xml, variables: {department: "Finance"})
+      assert_equal ["potentialOwner", {"resource" => "team", "parameters" => {"department" => "Finance"}}],
+        root.waiting_tasks.first.resource_assignments.first
+      assert_raises(InvalidDefinitionError) { engine.compile(xml.sub('parameterRef="unit"', 'parameterRef="bad"')) }
+    end
+
+    it "checks a trusted WSDL port without resolving its network address" do
+      wsdl = <<~XML
+        <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:w="urn:orders" targetNamespace="urn:orders">
+          <message name="Order"/>
+          <portType name="Orders"><operation name="Submit"><input message="w:Order"/></operation></portType>
+        </definitions>
+      XML
+      profile = Engine.new { |config| config.import("urn:orders", wsdl) }
+      xml = model('<serviceTask id="work" operationRef="submit"/>', <<~XML)
+        <import namespace="urn:orders" location="ignored" importType="http://schemas.xmlsoap.org/wsdl/"/>
+        <message id="order" name="Order"/>
+        <interface id="api" name="API" xmlns:w="urn:orders" implementationRef="w:Orders">
+          <operation id="submit" name="Submit"><inMessageRef>order</inMessageRef></operation>
+        </interface>
+      XML
+      assert_equal [["input", "w:Order"]], profile.compile(xml).interfaces.first.operations.first.contract
+      assert_raises(InvalidDefinitionError) { profile.compile(xml.sub('name="Submit"', 'name="Unknown"')) }
+    end
   end
 end

@@ -9,7 +9,7 @@ module BPM::BPMN
 
     attr_reader :correlation_subscriptions, :message_bindings
     attr_reader :elements, *COLLECTIONS
-    attr_accessor :is_executable, :triggered_by_event
+    attr_accessor :is_executable, :triggered_by_event, :process_type, :collaboration_ref, :collaboration
 
     def initialize(**attributes)
       super
@@ -34,8 +34,16 @@ module BPM::BPMN
 
     def wire_references(definitions, executable: is_executable)
       resolve_resources(definitions)
+      if collaboration_ref
+        @collaboration = definitions.lookup(collaboration_ref, Collaboration)
+        invalid!("Unknown definitional collaboration") unless collaboration
+        unless collaboration.participants.any? { |pool| pool.process_ref == id }
+          invalid!("Definitional collaboration has no participant for this process")
+        end
+      end
       @index = elements.dup
       data_items.each do |item|
+        item.resolve_type(definitions)
         if item.kind == "dataObjectReference"
           item.target = resolve_item(item.reference, "dataObject")
         elsif item.kind == "dataStoreReference"
@@ -57,6 +65,7 @@ module BPM::BPMN
       elements.each_value do |step|
         next unless step.is_a?(Step)
         step.resolve_resources(definitions) unless step.is_a?(Process)
+        step.data_items.each { |item| item.resolve_type(definitions) }
         step.resolve_associations(self)
         if step.is_a?(CallActivity) && step.process_id_expression.is_a?(Literal)
           step.global_task = definitions.lookup(step.process_id_expression.text, Task)
@@ -66,7 +75,7 @@ module BPM::BPMN
           step.operation = definitions.lookup(step.operation_ref, Operation)
           step.invalid!("Unknown operation #{step.operation_ref.inspect}") unless step.operation
           if step.is_a?(ServiceTask)
-            binding = engine.registry.operations[step.operation_ref]
+            binding = engine.registry.operations[step.implementation_uri] || engine.registry.operations[step.operation_ref]
             step.invalid!("Conflicting operation binding") if binding && step.implementation
             step.implementation = OperationBinding.new(binding) if binding
           end
@@ -200,7 +209,14 @@ module BPM::BPMN
           end
           local_step(event, definition.activity_ref) if definition.activity_ref
         when MessageEventDefinition
-          definition.message = definitions.message_by_id(definition.message_ref)
+          if definition.operation_ref
+            definition.operation = definitions.lookup(definition.operation_ref, Operation)
+            event.invalid!("Unknown message operation") unless definition.operation
+          end
+          definition.message = definition.message_ref ? definitions.message_by_id(definition.message_ref) : definition.operation&.input
+          if definition.operation && ![definition.operation.input, definition.operation.output].include?(definition.message)
+            event.invalid!("Incompatible operation message")
+          end
           event.invalid!("Unknown message #{definition.message_ref.inspect}") unless definition.message
         when SignalEventDefinition
           definition.signal = definitions.signal_by_id(definition.signal_ref)

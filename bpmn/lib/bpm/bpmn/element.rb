@@ -37,16 +37,33 @@ module BPM::BPMN
   end
 
   class Message < Element
-    attr_accessor :paths, :item_ref
+    attr_accessor :paths, :item_ref, :item_type
   end
   class Signal < Element; end
-  class Resource < Element; end
+  class Resource < Element
+    def parameters = @parameters ||= {}
+  end
+
+  class ResourceParameter < Element
+    attr_accessor :type_ref, :required
+  end
 
   class ResourceRole < Element
     attr_accessor :kind, :resource_ref, :resource, :assignment
 
+    def bindings = @bindings ||= {}
+
     def resolve(execution)
-      assignment ? execution.evaluate_expression(assignment) : resource&.id
+      return execution.evaluate_expression(assignment) if assignment
+      return resource&.id unless @bindings&.any?
+
+      parameters = bindings.to_h do |id, expression|
+        parameter = resource.parameters.fetch(id)
+        value = execution.evaluate_expression(expression)
+        raise ExecutionError, "Missing resource parameter #{id}" if parameter.required && value.nil?
+        [parameter.name || id, value]
+      end
+      { "resource" => resource.id, "parameters" => parameters }
     end
   end
 
@@ -59,7 +76,7 @@ module BPM::BPMN
   end
 
   class ItemDefinition < Element
-    attr_accessor :structure_ref
+    attr_accessor :structure_ref, :type_namespace, :collection, :kind
 
     def initialize(structure_ref: nil, **attributes)
       super(**attributes)

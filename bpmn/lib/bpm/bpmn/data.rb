@@ -6,7 +6,24 @@ module BPM::BPMN
   end
 
   class DataItem < Element
-    attr_accessor :kind, :reference, :target, :collection, :item_subject_ref
+    attr_accessor :kind, :reference, :target, :collection, :item_subject_ref, :item_type
+
+    def resolve_type(definitions)
+      return unless item_subject_ref
+      @item_type = definitions.item_definition_by_id(item_subject_ref)
+      invalid!("Unknown item definition #{item_subject_ref.inspect}") unless item_type
+      item_type.validate_type!
+    end
+
+    def convert(value)
+      return value unless item_type || collection
+      return value if value.nil?
+      if collection || item_type&.collection
+        raise ExecutionError, "Expected collection for #{id}" unless value.is_a?(Array)
+        return item_type ? value.map { |entry| item_type.convert(entry) } : value
+      end
+      item_type.convert(value)
+    end
 
     def variable_name = target ? target.variable_name : (name.presence || id)
 
@@ -16,12 +33,13 @@ module BPM::BPMN
     end
 
     def read(execution)
-      return target.read(execution) if target
-      return execution.context.registry.stores.fetch(id).read(execution) if kind == "dataStore"
-      execution.scope_variables[variable_name]
+      return convert(target.read(execution)) if target
+      return convert(execution.context.registry.stores.fetch(id).read(execution)) if kind == "dataStore"
+      convert(execution.scope_variables[variable_name])
     end
 
     def write(execution, value)
+      value = convert(value)
       return target.write(execution, value) if target
       return execution.context.registry.stores.fetch(id).write(execution, value) if kind == "dataStore"
       execution.write_output(variable_name, value)
@@ -29,16 +47,39 @@ module BPM::BPMN
   end
 
   class DataAssociation < Element
-    attr_accessor :sources, :target, :transformation
+    attr_accessor :sources, :target, :transformation, :assignments
 
     def value(execution)
-      return execution.evaluate_expression(transformation) if transformation
-      sources.first.read(execution).deep_dup
+      result = if transformation
+        execution.evaluate_expression(transformation)
+      elsif sources.one?
+        sources.first.read(execution).deep_dup
+      end
+      assignments&.each do |expression, path|
+        parts = path.dup
+        parts.shift if [target.id, target.variable_name].include?(parts.first)
+        field = execution.evaluate_expression(expression)
+        if parts.empty?
+          result = field
+          next
+        end
+        result = {} if result.nil?
+        cursor = result
+        parts.each_with_index do |key, index|
+          raise ExecutionError, "Expected object at assignment #{key}" unless cursor.is_a?(Hash)
+          if index == parts.size - 1
+            cursor[key] = field
+          else
+            cursor = cursor[key] ||= {}
+          end
+        end
+      end
+      target.convert(result)
     end
   end
 
   class Operation < Element
-    attr_accessor :input_ref, :output_ref, :input, :output, :error_refs, :implementation_ref
+    attr_accessor :contract, :input_ref, :output_ref, :input, :output, :error_refs, :implementation_ref
 
     def resolve(definitions)
       @input = definitions.message_by_id(input_ref)
