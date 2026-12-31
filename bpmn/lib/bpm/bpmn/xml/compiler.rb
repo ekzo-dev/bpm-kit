@@ -468,7 +468,9 @@ module BPM::BPMN
         owner.invalid!("Inconsistent multi-instance event references") unless refs == expected
         if refs.any?
           definition = @event_declarations[reference(node, node[refs.first])]
-          owner.invalid!("Expected a signal event reference") unless definition.is_a?(SignalEventDefinition)
+          unless [SignalEventDefinition, EscalationEventDefinition, MessageEventDefinition].include?(definition.class)
+            owner.invalid!("Expected a progress event reference")
+          end
           event = IntermediateThrowEvent.new(engine: @engine)
           event.event_definitions << definition
           loop.progress_events << [nil, event]

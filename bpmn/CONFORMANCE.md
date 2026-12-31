@@ -55,7 +55,7 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §13.3.2 startQuantity and completionQuantity | Tested on incoming and outgoing edges | Persisted token counts | O two arrivals and three outputs |
 | §13.3.2 required and optional I/O sets | Ordered presence check | Resume on data change or incident repair | O alternatives and explicit null, W missing input and output |
 | §10.4.2 associations and types | Partial | Host variables | O copy, transformation and assignment by field path |
-| §13.3.7 multiple instances | All, One, None and conditional Complex | Signal dispatch through the host | O counters across restore, Z early completion and cancellation |
+| §13.3.7 multiple instances | All, One, None and conditional Complex | Signal dispatch through the host | O counters across restore, Z early completion and cancellation, R typed progress inputs |
 | §13.4 joins and event races | Partial | Persisted | O excess arrivals, Z AND/OR and three race outcomes |
 | §13.5 message, signal, condition and timer | Partial | Durable subscriptions | O and Z event subprocesses, repeated delivery and timers |
 | §13.5 error and compensation | Partial | Persisted work queue | O unwind on escaping error, async throw, compensation event subprocess per iteration, Z explicit undo |
@@ -71,15 +71,15 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §§9–10, collaboration | Participants, optional process references, multiplicity, nested lanes, associations, text annotations, conversations and typed message endpoints | A lane has no access-control semantics. Choreography and conversation transformations are outside execution. |
 | §13.2, scopes | Explicit and implicit starts, embedded scopes, event handlers, call activities, termination and independent tokens | The host owns remote call selection and cancellation. The engine does not coordinate deployment versions. |
 | §13.3, work | Manual pass-through, explicit receive instantiation, send publisher, service operations, global task references, resource roles and ad-hoc selection | A user task requires a host. Service keys, identity, transport and transactionality are host contracts. Some global task types, rendering, IAM resolution and complex ad-hoc behavior require a host. |
-| §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Complex rules support signal and escalation throws. Arbitrary implicit event input mappings are rejected. |
+| §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Progress events support signal, escalation and message throws. Implicit inputs use the same supported data associations as tasks. |
 | §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Parallel instantiating gateways track outstanding members. See the rule checks below. Arbitrary cyclic synchronization remains unverified. |
-| §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions. Top-level groups accept a trigger index. The host owns correlation, storage and delivery. Mixed conditional starts require external facts. Conditional starts use caller-supplied variables. |
+| §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions, plus escalation at boundaries and event subprocesses. Multiple throws support messages, signals and escalations. Top-level groups accept a trigger index. The host owns correlation, storage and delivery. Mixed conditional starts require external facts. Conditional starts use caller-supplied variables. |
 | §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. Assignments support object paths, not arbitrary XPath updates. Built-in types and registered global elements cover a subset of XSD. |
 | §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
 
 ## Checks by execution rule
 
-O, W and Z refer to the suites above. H denotes the persisted model checks in
+O, W and Z refer to the suites above. R denotes [recovery and event tests](../test/bpmn/recovery_and_events_test.rb). H denotes the persisted model checks in
 Workflow `spec/models/bpmn_conformance_spec.rb`. A check verifies the stated
 case. It does not imply support for every combination in a clause.
 
@@ -90,6 +90,10 @@ case. It does not imply support for every combination in a clause.
 | §13.4.3 | An OR join waits while a live sibling can still exit a cycle to an unmarked input. | O loop exit after restore, H and Z `inclusive_loop` | More cyclic graphs and combinations of joins need evidence |
 | §13.4.4 | Only the winner continues and withdraws the other catches in its activation. | Z `race_signal`, `race_timer` and `race_message` | Broker comparison covers exclusive races |
 | §13.4.5 | Activation counts include all queued tokens per edge. A single round consumes at most one per edge, remembers marked edges and resets before reevaluating surplus. | O duplicate inputs across restore, H `complex_repeated_tokens` | Z verifies broker rejection of this construct |
+| §13.3.7 | A Complex rule reads the completing iteration and explicitly mapped event inputs. One emits the first completion once across restores. | O counter cases, R signal mapping and referenced message | External transports require host bindings |
+| §13.3.7 | An incomplete group registers no compensation. A fully completed group with a single attached handler invokes it once. | R sequential and parallel early completion, boundary compensation | A dedicated compensation event subprocess uses separate snapshots |
+| §13.5 | A winning message leaves an independent timer deadline and finite repetition budget intact. Escalation can win a multiple boundary catch. | R rearming and escalation, Z and H `overlapping_event_handlers` | Mixed top-level start groups still need a shared policy |
+| §13.5.5 | Completed embedded work passes its default compensation to the enclosing scope in completion order. Unwind in reverse, retaining each snapshot. | R sequential and parallel, H and Z `nested_compensation`, W nested transaction cancellation | Only local scopes. No external compensation coordinator |
 
 ## Start groups
 

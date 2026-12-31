@@ -10,7 +10,7 @@ module BPM::BPMN
     attr_accessor :step, :parent, :children, :context, :attached_to_id
     attr_accessor :completed_instances, :remaining_instances, :multi_instance_instance, :multi_instance_index, :multi_instance_items
     attr_accessor :resetting, :start_trigger_index, :start_group_id, :pending_starts
-    attr_accessor :timer_occurrence, :event_scope_id, :trigger_index
+    attr_accessor :timer_occurrence, :event_scope_id, :trigger_index, :rearm_from
     attr_accessor :wait_reason, :event_gateway_id, :uncaught_error_code
 
     delegate :print, to: :printer
@@ -312,12 +312,15 @@ module BPM::BPMN
         active = step.multi_instance.sequential? ? 0 : @remaining_instances
         counts = { "numberOfInstances" => completed + @remaining_instances,
           "numberOfActiveInstances" => active, "numberOfCompletedInstances" => completed }
-        values = scope_variables.merge(instance.local_variables).merge(counts).merge(
+        values = instance.scope_variables.merge(counts).merge(
           "nrOfInstances" => completed + @remaining_instances,
           "nrOfActiveInstances" => active, "nrOfCompletedInstances" => completed)
         step.multi_instance.emit_progress(self, counts, values)
         return if ended?
         if step.multi_instance.completion_condition && evaluate_expression(step.multi_instance.completion_condition, variables: values) == true
+          # §13.3.7. Early completion does not register compensation
+          # for the entire partial group, even in a sequential loop.
+          @incomplete_iterations = @remaining_instances.positive?
           # Keep slots for canceled or never-started items in the final output.
           if step.multi_instance.output_collection.present?
             output = variables.fetch(step.multi_instance.output_collection)
@@ -824,27 +827,29 @@ module BPM::BPMN
       end
 
       while (scope = host.parent)
-        catch_all = nil
-        scope.children.each do |child|
-          next unless child.attached_to_id == host.id && child.waiting? && child.step.is_a?(BoundaryEvent)
-
-          child.step.event_definitions.each do |definition|
-            next unless definition.is_a?(definition_type)
-
-            if definition.catch_all?
-              catch_all ||= child
-            elsif yield(definition) == code
-              return child
+        # Select a still armed trigger, including individual members of
+        # multiple catches. A specific local match precedes a catch-all.
+        [:boundary, :event_scope].each do |kind|
+          catch_all = nil
+          scope.children.each do |watcher|
+            next if watcher.ended?
+            if kind == :boundary
+              next unless watcher.attached_to_id == host.id && watcher.step.is_a?(BoundaryEvent)
+            else
+              next unless watcher.event_scope_id
+            end
+            candidates = watcher.waiting? ? [watcher] : watcher.waiting_children
+            candidates.each do |child|
+              definition = child.trigger_definition
+              next unless definition.is_a?(definition_type)
+              if definition.catch_all?
+                catch_all ||= child
+              elsif yield(definition) == code
+                return child
+              end
             end
           end
-        end
-        # A local catch-all wins over a specific code on an enclosing scope.
-        return catch_all if catch_all
-        scope.children.each do |watcher|
-          next unless watcher.event_scope_id && watcher.waiting?
-          definition = watcher.trigger_definition
-          next unless definition.is_a?(definition_type)
-          return watcher if definition.catch_all? || yield(definition) == code
+          return catch_all if catch_all
         end
         host = scope
       end

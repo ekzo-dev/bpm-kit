@@ -106,16 +106,35 @@ module BPM::BPMN
 
     def arm(execution)
       if event_definitions.size > 1 && execution.trigger_index.nil?
-        event_definitions.each_index do |index|
-          execution.execute_step(self, trigger_index: index, condition: execution.condition,
-            timer_occurrence: execution.timer_occurrence)
+        previous = execution.rearm_from
+        execution.rearm_from = nil
+        event_definitions.each_with_index do |definition, index|
+          prior = previous&.children&.find { |child| child.trigger_index == index }
+          if definition.is_a?(TimerEventDefinition)
+            # A different winning trigger must neither consume a timer
+            # occurrence nor push its original deadline into the future.
+            fired = prior&.completed?
+            occurrence = prior&.timer_occurrence.to_i + (fired ? 1 : 0)
+            execution.execute_step(self, trigger_index: index, timer_occurrence: occurrence,
+              timer_expires_at: fired ? nil : prior&.timer_expires_at)
+          else
+            execution.execute_step(self, trigger_index: index, condition: prior&.condition)
+          end
+        end
+        # A parallel set cannot fire again after any finite timer is spent.
+        if execution.children.all?(&:ended?) || (parallel_multiple && execution.children.any?(&:ended?))
+          execution.end
         end
         return
       end
       definition = execution.trigger_definition
-      definition&.execute(execution)
+      if definition.is_a?(TimerEventDefinition) && execution.trigger_index && !definition.recurring? && execution.timer_occurrence.to_i.positive?
+        return execution.end
+      end
+      definition&.execute(execution) unless execution.timer_expires_at
       if definition.is_a?(TimerEventDefinition) && !execution.timer_expires_at
-        return execution.end if execution.attached_to_id || execution.event_scope_id
+        return execution.end if execution.attached_to_id || execution.event_scope_id ||
+          (execution.trigger_index && (execution.parent.attached_to_id || execution.parent.event_scope_id))
         raise ExecutionError, "Timer #{id.inspect} has no remaining occurrences"
       end
       execution.wait
@@ -139,8 +158,8 @@ module BPM::BPMN
       process = scope.step.element_by_id(execution.event_scope_id)
       if interrupting
         scope.children.each { |child| child.terminate unless child == execution || child.ended? }
-      elsif !is_timer? || timer_event_definition.recurring?
-        scope.execute_step(self, event_scope_id: process.id,
+      elsif event_definitions.size > 1 || !is_timer? || timer_event_definition.recurring?
+        scope.execute_step(self, event_scope_id: process.id, rearm_from: event_definitions.size > 1 ? execution : nil,
           timer_occurrence: execution.timer_occurrence.to_i + 1, condition: execution.condition)
       end
       execution.end
@@ -219,7 +238,8 @@ module BPM::BPMN
         event_definitions.any?(ConditionalEventDefinition)
 
       occurrence = execution.timer_occurrence.to_i + 1 if is_timer?
-      execution.parent.execute_step(self, attached_to: execution.attached_to, timer_occurrence: occurrence, condition: execution.condition)
+      execution.parent.execute_step(self, attached_to: execution.attached_to, timer_occurrence: occurrence,
+        condition: execution.condition, rearm_from: event_definitions.size > 1 ? execution : nil)
     end
   end
 

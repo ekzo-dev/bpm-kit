@@ -114,12 +114,25 @@ module BPM::BPMN
       return if behavior == "One" && counts.fetch("numberOfCompletedInstances") != 1
       progress_events.each do |condition, event|
         next if condition && body.evaluate_expression(condition, variables: values) != true
+        # An implicit throw has its own data inputs. Evaluate them against
+        # the completed iteration without exporting the whole iteration.
+        source = Execution.new(context: body.context, parent: body.parent, step: event, variables: values)
+        payload = source.local_variables
+        payload.merge!(counts)
+        event.input_associations.each do |mapping|
+          payload[mapping.target.variable_name] = mapping.value(source)
+        end
         event.event_definitions.each do |definition|
           case definition
           when SignalEventDefinition
-            body.throw_signal(body.evaluate_expression(definition.signal_name), variables: counts.dup)
+            body.throw_signal(definition.signal_name, variables: payload.deep_dup)
           when EscalationEventDefinition
-            body.throw_escalation(definition.escalation_code, variables: counts.dup)
+            body.throw_escalation(source.evaluate_expression(definition.escalation.code_expression), variables: payload.deep_dup)
+          when MessageEventDefinition
+            publisher = body.context.registry.message_publisher
+            unless publisher&.call(source, definition.message)
+              source.throw_message(definition.message_name, variables: payload.deep_dup)
+            end
           end
           return if body.ended?
         end

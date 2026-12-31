@@ -23,11 +23,17 @@ module BPM::BPMN
     # A boundary on a subprocess supersedes its default nested compensation.
     def register_compensation
       return unless parent && completed?
+      return if @incomplete_iterations
+
+      per_iteration = step.compensation_handler.is_a?(SubProcess) && step.compensation_handler.triggered_by_event
       if multi_instance_instance
-        return unless step.compensation_handler.is_a?(SubProcess) && step.compensation_handler.triggered_by_event
-      elsif multi_instance_body? && step.compensation_handler.is_a?(SubProcess) && step.compensation_handler.triggered_by_event
+        # A boundary handler belongs to the whole activity. Each embedded
+        # scope still has its own default compensation or event subprocess.
+        return if step.compensation_handler && !per_iteration
+      elsif multi_instance_body? && per_iteration
         parent.compensation_stack ||= []
         parent.compensation_stack.concat(Array(compensation_stack))
+        @compensation_stack = nil
         return
       end
       if step.compensation_handler

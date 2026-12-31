@@ -113,9 +113,12 @@ module BPM::BPMN
           end
         end
         step.multi_instance&.progress_events&.each do |_, event|
-          unless event.event_definitions.any? && event.event_definitions.all? { |d| d.is_a?(SignalEventDefinition) || d.is_a?(EscalationEventDefinition) } && event.input_associations.empty?
+          allowed = [SignalEventDefinition, EscalationEventDefinition, MessageEventDefinition]
+          unless event.event_definitions.any? && event.event_definitions.all? { |definition| allowed.include?(definition.class) }
             step.invalid!("Unsupported multi-instance progress event")
           end
+          event.data_items.each { |item| item.resolve_type(definitions) }
+          event.resolve_associations(self)
           wire_event(event, definitions, executable)
         end
         check_edges(step, step.incoming, :incoming)
@@ -224,10 +227,14 @@ module BPM::BPMN
       end
 
       if event.event_definitions.size > 1
-        if event.is_throwing? && event.event_definitions.any? { |d| !d.is_a?(MessageEventDefinition) && !d.is_a?(SignalEventDefinition) }
+        throws = [MessageEventDefinition, SignalEventDefinition, EscalationEventDefinition]
+        if event.is_throwing? && event.event_definitions.any? { |d| !throws.include?(d.class) }
           event.invalid!("Unsupported combination of throw definitions")
         end
         allowed = [MessageEventDefinition, SignalEventDefinition, TimerEventDefinition, ConditionalEventDefinition]
+        if event.is_a?(BoundaryEvent) || (triggered_by_event && event.is_a?(StartEvent))
+          allowed << EscalationEventDefinition
+        end
         if event.is_catching? && event.event_definitions.any? { |d| !allowed.include?(d.class) }
           event.invalid!("Unsupported combination of catch definitions")
         end
