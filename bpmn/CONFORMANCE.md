@@ -114,6 +114,7 @@ case. It does not imply support for every combination in a clause.
 | §13.5.3 | A winning message preserves an independent timer deadline and finite repetition budget. Escalation can win a multiple boundary catch. | R rearming and escalation, Z `finite_timer_boundary` | The host owns delivery timing |
 | §13.5.4 | Event subprocesses can remain subscribed across repeated and overlapping deliveries until the enclosing scope ends. | O passive cleanup, Z and H `overlapping_event_handlers` | External triggers need host delivery |
 | §13.5.5 | Completed embedded work passes its default compensation to the enclosing scope in completion order. Unwind in reverse, retaining each snapshot. | R sequential and parallel, H and Z `nested_compensation`, W nested transaction cancellation | Only local scopes. No external compensation coordinator |
+| §13.5.5 | A compensation event subprocess can address completed work in its parent by activity ID and unwind the remainder once. Each iteration gets its own stack and snapshot. | R sequential, parallel and asynchronous recursive handlers, W transaction reload, H `recursive_compensation` | Z verifies that Zeebe 8.7.32 rejects compensation starts inside event subprocesses. No cross-instance recovery |
 | §13.5.6 | Termination ends sibling work in the current scope while a normal end lets the other branch continue. | Z `scope_terminate` and `scope_normal` | Separate scopes tested explicitly |
 
 ## Start groups

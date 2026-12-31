@@ -63,6 +63,84 @@ module BPM::BPMN
       end
     end
 
+    def recursive_loop(sequential, async: false, targeted: true)
+      handler = <<~XML
+        <subProcess id="recover" triggeredByEvent="true">
+          <startEvent id="compensate"><compensateEventDefinition/></startEvent>
+          #{path("compensate", "verify", "select", "rest")}
+          <task id="verify"/>
+          <intermediateThrowEvent id="select">
+            <compensateEventDefinition #{'activityRef="work"' if targeted}/>
+          </intermediateThrowEvent>
+          <endEvent id="rest"><compensateEventDefinition/></endEvent>
+        </subProcess>
+      XML
+      extra = <<~XML
+        <task id="charge"/>#{path("work", "charge", "done")}
+        <boundaryEvent id="refundLink" attachedToRef="charge"><compensateEventDefinition/></boundaryEvent>
+        <task id="refund" isForCompensation="true"/>
+      XML
+      link = '<association sourceRef="refundLink" targetRef="refund" associationDirection="One"/>'
+      nested_loop(sequential).sub(path("work", "done"), extra)
+        .sub('<association sourceRef="cancel"', link + '<association sourceRef="cancel"')
+        .sub('<boundaryEvent id="cancel"', handler + '<boundaryEvent id="cancel"')
+        .sub('activityRef="outer"', %(activityRef="outer" waitForCompletion="#{!async}"))
+    end
+
+    [true, false].each do |sequential|
+      it "isolates nested compensation per completed instance after restore, sequential=#{sequential}" do
+        xml = recursive_loop(sequential)
+        engine.validate(xml)
+        root = engine.start(xml)
+        %w[first second].each do |receipt|
+          instance = root.child_by_step_id("outer").children.reverse.find { |task| !task.ended? }
+          instance.child_by_step_id("work").signal("receipt" => receipt)
+          instance.child_by_step_id("charge").signal("payment" => receipt)
+        end
+        %w[second first].each do |receipt|
+          %w[verify undo refund].each do |id|
+            root = engine.restore(xml, execution_state: root.serialize)
+            tasks = root.children.flat_map { |child| active_jobs(child) }
+            assert_equal [id], tasks.map { |task| task.step.id }
+            assert_equal receipt, tasks.first.scope_variables["receipt"]
+            assert_equal receipt, tasks.first.scope_variables["payment"] if id == "refund"
+            tasks.first.signal
+          end
+        end
+        assert root.completed?
+      end
+    end
+
+    def active_jobs(node)
+      return [] if node.ended?
+      return [node] if node.waiting? && node.step.is_a?(Task)
+      node.children.flat_map { |child| active_jobs(child) }
+    end
+
+    it "can unwind each instance independently from a non-blocking outer throw" do
+      xml = recursive_loop(false, async: true, targeted: false)
+      root = engine.start(xml)
+      root.child_by_step_id("outer").children.each_with_index do |instance, index|
+        instance.child_by_step_id("work").signal("receipt" => index)
+        instance.child_by_step_id("charge").signal
+      end
+      %w[verify refund undo].each do |id|
+        root = engine.restore(xml, execution_state: root.serialize)
+        tasks = active_jobs(root)
+        assert_equal [id, id], tasks.map { |task| task.step.id }
+        assert_equal [1, 0], tasks.map { |task| task.scope_variables["receipt"] }
+        tasks.reverse_each(&:signal)
+      end
+      assert root.completed?
+    end
+
+    it "disallows compensation references outside the completed parent activity" do
+      xml = recursive_loop(true)
+      %w[outer rollback done missing].each do |id|
+        assert_raises(InvalidDefinitionError) { engine.compile(xml.sub('activityRef="work"', %(activityRef="#{id}"))) }
+      end
+    end
+
     it "compensates a whole loop through its boundary exactly once after full completion" do
       xml = model(<<~XML)
         <startEvent id="s"/>#{path("s", "work", "rollback")}

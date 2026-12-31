@@ -65,6 +65,12 @@ module BPM::BPMN
     end
 
     def wire_references(definitions, executable: is_executable)
+      wire_scope(definitions, executable, nil)
+    end
+
+    protected
+
+    def wire_scope(definitions, executable, compensated_scope)
       resolve_resources(definitions)
       if collaboration_ref
         @collaboration = definitions.lookup(collaboration_ref, Collaboration)
@@ -135,8 +141,9 @@ module BPM::BPMN
               step.invalid!("An event subprocess needs one triggered start and no external sequence flows")
             end
           end
-          step.wire_references(definitions, executable: executable)
-          if step.triggered_by_event && step.start_events.first.event_definitions.any?(CompensateEventDefinition)
+          recovery = step.triggered_by_event && step.start_events.first.event_definitions.any?(CompensateEventDefinition)
+          step.wire_scope(definitions, executable, recovery ? self : nil)
+          if recovery
             invalid!("Duplicate compensation handler") if compensation_handler
             self.compensation_handler = step
           end
@@ -159,14 +166,12 @@ module BPM::BPMN
           end
           step.invalid!("Unknown message #{step.message_ref.inspect}") unless step.message
         when Event
-          wire_event(step, definitions, executable)
+          wire_event(step, definitions, executable, compensated_scope)
         end
       end
       wire_links if intermediate_throw_events.any? || intermediate_catch_events.any?
       wire_compensation
     end
-
-    protected
 
     attr_reader :index
 
@@ -244,7 +249,7 @@ module BPM::BPMN
       edges.replace(ordered)
     end
 
-    def wire_event(event, definitions, executable)
+    def wire_event(event, definitions, executable, compensated_scope = nil)
       if event.is_a?(BoundaryEvent)
         host = local_step(event, event.attached_to_ref)
         unless host.is_a?(Activity) || host.is_a?(SubProcess)
@@ -283,7 +288,13 @@ module BPM::BPMN
           unless event.is_throwing? || event.is_a?(BoundaryEvent) || (triggered_by_event && event.is_a?(StartEvent))
             event.invalid!("Unsupported compensation catch")
           end
-          local_step(event, definition.activity_ref) if definition.activity_ref
+          if (ref = definition.activity_ref)
+            # A compensation event subprocess may undo the completed work
+            # of its enclosing scope, but never a sibling or ancestor scope.
+            target = elements[ref] || compensated_scope&.elements&.[](ref)
+            valid = target.is_a?(Activity) || (target.is_a?(SubProcess) && !target.triggered_by_event)
+            event.invalid!("Invalid compensation activity #{ref.inspect}") unless valid && !target.for_compensation
+          end
         when MessageEventDefinition
           if definition.operation_ref
             definition.operation = definitions.lookup(definition.operation_ref, Operation)

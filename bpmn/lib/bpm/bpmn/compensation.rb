@@ -23,7 +23,13 @@ module BPM::BPMN
     # A boundary on a subprocess supersedes its default nested compensation.
     def register_compensation
       return unless parent && completed?
-      return if @incomplete_iterations
+      # The recovery scope owns its transferred work. Never publish any
+      # unchosen inner handlers back into the outer stack when it ends.
+      if @incomplete_iterations || (step.is_a?(SubProcess) && step.triggered_by_event &&
+          step.start_events.first.event_definitions.any?(CompensateEventDefinition))
+        @compensation_stack = nil
+        return
+      end
 
       per_iteration = step.compensation_handler.is_a?(SubProcess) && step.compensation_handler.triggered_by_event
       if multi_instance_instance
@@ -38,9 +44,14 @@ module BPM::BPMN
       end
       if step.compensation_handler
         parent.compensation_stack ||= []
-        parent.compensation_stack << {
+        entry = {
           "owner" => step.id, "handler" => step.compensation_handler.id, "snapshot" => scope_variables.deep_dup
         }
+        # §13.5.5. An event subprocess can recursively compensate its
+        # parent. Move the nested stack together with this instance's data.
+        entry["nested"] = compensation_stack if per_iteration && compensation_stack&.any?
+        @compensation_stack = nil
+        parent.compensation_stack << entry
       elsif step.is_a?(SubProcess) && compensation_stack
         parent.compensation_stack ||= []
         parent.compensation_stack.concat(compensation_stack.map { |entry| entry.merge("owner" => step.id) })
@@ -80,15 +91,18 @@ module BPM::BPMN
       end
       parent.compensation_stack = remaining
       if asynchronous
-        requested.reverse_each do |entry|
-          handler = context.element_by_id(entry.fetch("handler"))
-          parent.execute_step(handler, compensation_inputs: entry.fetch("snapshot"))
-        end
+        requested.reverse_each { |entry| start_compensation_handler(parent, entry) }
       else
         @compensation_queue = requested.reverse
         advance_compensation
       end
     end
+
+    def start_compensation_handler(scope, entry)
+      handler = context.element_by_id(entry.fetch("handler"))
+      scope.execute_step(handler, compensation_inputs: entry.fetch("snapshot"), compensation_stack: entry["nested"])
+    end
+    private :start_compensation_handler
 
     # Each handler is an ordinary execution and may stop for an external job.
     # Dequeue it before starting so a snapshot cannot replay completed work.
@@ -97,8 +111,7 @@ module BPM::BPMN
       begin
         @compensating = true
         while (entry = compensation_queue.shift)
-          handler = context.element_by_id(entry.fetch("handler"))
-          child = execute_step(handler, compensation_inputs: entry.fetch("snapshot"))
+          child = start_compensation_handler(self, entry)
           return unless child.ended?
           return if ended?
         end
