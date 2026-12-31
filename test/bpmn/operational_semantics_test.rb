@@ -631,5 +631,85 @@ module BPM::BPMN
       assert_equal [["input", "w:Order"]], profile.compile(xml).interfaces.first.operations.first.contract
       assert_raises(InvalidDefinitionError) { profile.compile(xml.sub('name="Submit"', 'name="Unknown"')) }
     end
+
+    %w[None One All Complex].each do |behavior|
+      it "throws the #{behavior} multi-instance events in completion order across restore" do
+        reference = %w[None One].include?(behavior) ? %(#{behavior.downcase}BehaviorEventRef="tick") : ""
+        rules = if behavior == "Complex"
+          <<~XML
+            <complexBehaviorDefinition><condition>=numberOfCompletedInstances = 2</condition>
+              <event><signalEventDefinition signalRef="progress"/></event>
+            </complexBehaviorDefinition>
+          XML
+        end
+        xml = model(<<~XML, '<signal id="progress" name="progress"/><signalEventDefinition id="tick" signalRef="progress"/>')
+          <task id="work"><multiInstanceLoopCharacteristics behavior="#{behavior}" #{reference}>
+            <loopCardinality>3</loopCardinality>#{rules}
+          </multiInstanceLoopCharacteristics></task>
+        XML
+        signals = []
+        @listener = ->((kind, data)) { signals << data if kind == :signal_thrown }
+        root = engine.start(xml)
+        3.times do
+          root = engine.restore(xml, execution_state: root.serialize)
+          root.child_by_step_id("work").waiting_children.last.signal
+        end
+        assert root.completed?
+        expected = { "One" => [1], "All" => [], "None" => [1, 2, 3], "Complex" => [2] }
+        assert_equal expected.fetch(behavior), signals.map { |data| data[:variables]["numberOfCompletedInstances"] }
+        signals.each do |data|
+          assert_equal "progress", data[:signal_name]
+          assert_equal 3, data[:variables]["numberOfActiveInstances"] + data[:variables]["numberOfCompletedInstances"]
+        end
+      end
+    end
+
+    it "retains independent starts at a parallel event gateway" do
+      xml = model(<<~XML, '<message id="x" name="X"/><message id="y" name="Y"/>')
+        <eventBasedGateway id="g" instantiate="true" eventGatewayType="Parallel"/>
+        <receiveTask id="a" messageRef="x"/><receiveTask id="b" messageRef="y"/>
+        #{flow("g", "a")}#{flow("g", "b")}
+      XML
+      root = engine.context(xml).start_with_message(message_name: "Y").first
+      assert root.child_by_step_id("b").completed?
+      refute root.ended?
+      root = engine.restore(xml, execution_state: root.serialize)
+      assert_raises(ExecutionError) { root.accept_start("b") }
+      root.accept_start("a")
+      assert root.completed?
+    end
+
+    it "collects every member before a parallel multiple start takes its first flow" do
+      xml = model(<<~XML, '<message id="x" name="X"/><message id="y" name="Y"/>')
+        <startEvent id="s" parallelMultiple="true">
+          <messageEventDefinition messageRef="x"/><messageEventDefinition messageRef="y"/>
+        </startEvent><task id="work"/>#{flow("s", "work")}
+      XML
+      root = engine.context(xml).start_with_message(message_name: "Y").first
+      assert_empty root.children
+      root = engine.restore(xml, execution_state: root.serialize)
+      root.accept_start("s", index: 0)
+      assert_equal "work", root.waiting_tasks.first.step.id
+    end
+
+    it "links a nested conversation call to its participants and rejects recursive calls" do
+      declarations = <<~XML
+        <globalConversation id="nested"><participant id="internal"/></globalConversation>
+        <collaboration id="exchange">
+          <participant id="external" processRef="p"/>
+          <subConversation id="sub"><callConversation id="link" calledCollaborationRef="nested">
+            <participantAssociation>
+              <innerParticipantRef>internal</innerParticipantRef><outerParticipantRef>external</outerParticipantRef>
+            </participantAssociation>
+          </callConversation></subConversation>
+          <conversationLink sourceRef="external" targetRef="sub"/>
+        </collaboration>
+      XML
+      collaboration = engine.compile(model("", declarations)).collaborations.last
+      assert_equal ["external"], collaboration.conversations.first.participant_refs
+      assert_equal "nested", collaboration.all_conversations.last.called.id
+      recursive = '<collaboration id="loop"><callConversation id="call" calledCollaborationRef="loop"/></collaboration>'
+      assert_raises(InvalidDefinitionError) { engine.compile(model("", recursive)) }
+    end
   end
 end

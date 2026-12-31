@@ -32,6 +32,38 @@ module BPM::BPMN
     def message_starters = receive_tasks.select(&:instantiate) + gateway_starters.grep(ReceiveTask)
     def default_start_event = start_events.find(&:is_none?)
 
+    def group_starts(owner, mode, entries)
+      members = entries.flat_map do |entry|
+        entry.invalid!("Overlapping start groups") if entry.start_group
+        count = entry.is_a?(Event) ? entry.event_definitions.size : 1
+        entry.invalid!("Expected a single start trigger") if mode != "all" && count != 1
+        count.times.map { |i| [entry.id, i] }
+      end
+      owner.invalid!("A start group needs an id and multiple triggers") unless owner.id && members.size > 1
+      descriptor = { "id" => owner.id, "mode" => mode, "members" => members }
+      entries.each { |entry| entry.start_group = descriptor }
+    end
+
+    def accept_start(execution, id, index, variables)
+      entry = elements[id]
+      group = entry&.start_group
+      member = [id, index]
+      if !group || group.fetch("id") != execution.start_group_id || !group.fetch("members").include?(member)
+        raise ExecutionError, "Unexpected start trigger"
+      end
+      unless group.fetch("mode") == "conversation"
+        raise ExecutionError, "Duplicate start trigger" unless execution.pending_starts&.delete(member)
+      end
+      execution.variables.merge!(variables)
+      return if group.fetch("mode") == "all" && execution.pending_starts.any?
+      execution.start_event_id = id
+      if group.fetch("mode") == "each"
+        execution.execute_step(entry.incoming.first.source)
+      else
+        execution.execute_step(entry)
+      end
+    end
+
     def wire_references(definitions, executable: is_executable)
       resolve_resources(definitions)
       if collaboration_ref
@@ -80,6 +112,12 @@ module BPM::BPMN
             step.implementation = OperationBinding.new(binding) if binding
           end
         end
+        step.multi_instance&.progress_events&.each do |_, event|
+          unless event.event_definitions.any? && event.event_definitions.all? { |d| d.is_a?(SignalEventDefinition) || d.is_a?(EscalationEventDefinition) } && event.input_associations.empty?
+            step.invalid!("Unsupported multi-instance progress event")
+          end
+          wire_event(event, definitions, executable)
+        end
         check_edges(step, step.incoming, :incoming)
         check_edges(step, step.outgoing, :outgoing)
         if step.default_ref
@@ -104,8 +142,9 @@ module BPM::BPMN
           if step.instantiate
             step.invalid!("Event start gateway cannot have an incoming flow") if step.incoming.any?
             if step.outgoing.empty? || step.outgoing.any? { |f| !(f.target.is_a?(ReceiveTask) || f.target.is_a?(IntermediateCatchEvent)) || !f.target.incoming.one? }
-              step.invalid!("Expected exclusive event start targets")
+              step.invalid!("Expected event start targets")
             end
+            group_starts(step, "each", step.outgoing.map(&:target)) if step.parallel
           end
         when ReceiveTask, SendTask
           if step.is_a?(ReceiveTask) && step.instantiate && step.incoming.any?
@@ -192,9 +231,11 @@ module BPM::BPMN
         if event.is_catching? && event.event_definitions.any? { |d| !allowed.include?(d.class) }
           event.invalid!("Unsupported combination of catch definitions")
         end
-        if event.is_a?(StartEvent) && !triggered_by_event &&
-            (event.parallel_multiple || event.event_definitions.any?(ConditionalEventDefinition))
-          event.invalid!("A parallel or mixed conditional process start requires a persistent trigger group")
+        if event.is_a?(StartEvent) && !triggered_by_event
+          if event.event_definitions.any?(ConditionalEventDefinition)
+            event.invalid!("A mixed conditional start requires an external fact source")
+          end
+          group_starts(event, "all", [event]) if event.parallel_multiple
         end
       end
       event.event_definitions.each do |definition|
@@ -248,6 +289,13 @@ module BPM::BPMN
         execution.execute_step(sub.start_events.first, event_scope_id: sub.id)
       end
       if execution.start_event_id
+        if (group = elements[execution.start_event_id]&.start_group)
+          execution.start_group_id = group.fetch("id")
+          execution.pending_starts = group.fetch("members").dup unless group.fetch("mode") == "conversation"
+          index = execution.start_trigger_index
+          raise ExecutionError, "A parallel multiple start requires a trigger index" if group.fetch("mode") == "all" && !index
+          return accept_start(execution, execution.start_event_id, index || 0, {})
+        end
         gateway = event_based_gateways.find do |candidate|
           candidate.instantiate && candidate.outgoing.any? { |flow| flow.target.id == execution.start_event_id }
         end

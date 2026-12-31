@@ -8,15 +8,15 @@ module BPM::BPMN
 
     attr_accessor :id, :status, :started_at, :ended_at, :variables, :local_variables, :tokens_in, :tokens_out, :start_event_id, :timer_expires_at, :message_names, :error_names, :escalation_names, :condition
     attr_accessor :step, :parent, :children, :context, :attached_to_id
-    attr_accessor :remaining_instances, :multi_instance_instance, :multi_instance_index, :multi_instance_items
-    attr_accessor :resetting
+    attr_accessor :completed_instances, :remaining_instances, :multi_instance_instance, :multi_instance_index, :multi_instance_items
+    attr_accessor :resetting, :start_trigger_index, :start_group_id, :pending_starts
     attr_accessor :timer_occurrence, :event_scope_id, :trigger_index
     attr_accessor :wait_reason, :event_gateway_id, :uncaught_error_code
 
     delegate :print, to: :printer
 
-    def self.start(context:, process:, variables: {}, start_event_id: nil, parent: nil)
-      Execution.new(context: context, step: process, variables: variables, start_event_id: start_event_id, parent: parent).tap do |execution|
+    def self.start(context:, process:, variables: {}, start_event_id: nil, start_trigger_index: nil, parent: nil)
+      Execution.new(context: context, step: process, variables: variables, start_event_id: start_event_id, start_trigger_index: start_trigger_index, parent: parent).tap do |execution|
         context.executions.push execution
         execution.start
         execution.check_conditions
@@ -123,6 +123,14 @@ module BPM::BPMN
       status == "terminated"
     end
 
+    # The host looks up the active instance by definition, group and correlation key.
+    def accept_start(event_id, index: 0, variables: {})
+      raise ExecutionError, "No active start group" if ended? || !start_group_id
+      step.accept_start(self, event_id, index, variables)
+      check_conditions
+      self
+    end
+
     def execute_steps(steps)
       steps.each_with_index do |step, index|
         break if ended?
@@ -134,7 +142,7 @@ module BPM::BPMN
     end
 
     def paths_finished?
-      !@starting_paths && children.all?(&:path_ended?)
+      !@starting_paths && pending_starts.blank? && children.all?(&:path_ended?)
     end
 
     def execute_step(step, attached_to: nil, sequence_flow: nil, event_gateway_id: nil, **options)
@@ -296,14 +304,18 @@ module BPM::BPMN
         count = instance.multi_instance_index + 1
         return step.leave(self) if (loop.maximum && count >= loop.maximum) || !loop_continues?(count)
         raise ExecutionError, "Loop #{step.id.inspect} exceeded the instance limit" if count >= context.registry.max_instances
-      elsif step.multi_instance.completion_condition
-        completed = children.count(&:completed?)
+      elsif step.multi_instance.completion_condition || step.multi_instance.progress_events&.any?
+        # Reconstruct the counter once for snapshots from older engines.
+        completed = @completed_instances = @completed_instances ? @completed_instances + 1 : children.count(&:completed?)
         active = step.multi_instance.sequential? ? 0 : @remaining_instances
-        values = scope_variables.merge("nrOfInstances" => completed + @remaining_instances,
-          "nrOfActiveInstances" => active, "nrOfCompletedInstances" => completed,
-          "numberOfInstances" => completed + @remaining_instances,
-          "numberOfActiveInstances" => active, "numberOfCompletedInstances" => completed)
-        if evaluate_expression(step.multi_instance.completion_condition, variables: values) == true
+        counts = { "numberOfInstances" => completed + @remaining_instances,
+          "numberOfActiveInstances" => active, "numberOfCompletedInstances" => completed }
+        values = scope_variables.merge(instance.local_variables).merge(counts).merge(
+          "nrOfInstances" => completed + @remaining_instances,
+          "nrOfActiveInstances" => active, "nrOfCompletedInstances" => completed)
+        step.multi_instance.emit_progress(self, counts, values)
+        return if ended?
+        if step.multi_instance.completion_condition && evaluate_expression(step.multi_instance.completion_condition, variables: values) == true
           # Keep slots for canceled or never-started items in the final output.
           if step.multi_instance.output_collection.present?
             output = variables.fetch(step.multi_instance.output_collection)
@@ -758,11 +770,14 @@ module BPM::BPMN
         cancel_transaction: cancel_transaction,
         error_recovery: error_recovery && context.registry.codec.serialize(error_recovery),
         resetting: resetting,
+        start_group_id: start_group_id,
+        pending_starts: pending_starts,
         event_scope_id: event_scope_id,
         trigger_index: trigger_index,
         condition: condition,
         multi_instance_instance: multi_instance_instance,
         multi_instance_index: multi_instance_index,
+        completed_instances: completed_instances,
         remaining_instances: remaining_instances,
         multi_instance_items: multi_instance_items && context.registry.codec.serialize(multi_instance_items),
         children: children.map { |child| child.as_json },

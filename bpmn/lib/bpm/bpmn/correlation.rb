@@ -14,7 +14,9 @@ module BPM::BPMN
   end
 
   class Conversation < Element
-    attr_accessor :participant_refs, :message_flow_refs
+    attr_accessor :participant_refs, :message_flow_refs, :called_ref, :called, :conversations, :associations
+
+    def descendants = conversations.flat_map { |child| [child] + child.descendants }
   end
 
   module Correlation
@@ -65,9 +67,25 @@ module BPM::BPMN
       def read_conversation(node, owner)
         conversation = build(node, Conversation)
         conversation.participant_refs, conversation.message_flow_refs = [], []
+        conversation.conversations, conversation.associations = [], []
+        if node.name == "callConversation"
+          conversation.called_ref = reference(node, node["calledCollaborationRef"])
+          conversation.invalid!("Missing called collaboration") unless conversation.called_ref
+        end
         node.element_children.each do |ref|
           standard!(ref, conversation)
           case ref.name
+          when "documentation" then next
+          when "conversation", "subConversation", "callConversation" then read_conversation(ref, conversation)
+          when "participantAssociation"
+            binding = build(ref, Element)
+            pair = ref.element_children.reject { |child| child.name == "documentation" }
+            binding.invalid!("Expected participant mapping") unless pair.map(&:name) == %w[innerParticipantRef outerParticipantRef]
+            conversation.associations << pair.map do |child|
+              standard!(child, binding)
+              leaf!(child, binding)
+              reference(child, child.content)
+            end
           when "correlationKey" then read_correlation_key(ref)
           when "participantRef", "messageFlowRef"
             leaf!(ref, conversation)

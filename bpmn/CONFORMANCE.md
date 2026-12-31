@@ -48,12 +48,14 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §2.3.2 process and collaboration import | Explicit process type and definitional collaboration | One executable pool | MIWG reader, O explicit pool and invalid reference |
 | §8.4 service contracts | Registered WSDL ports, operation messages | Connector selected by registered implementation URI | O WSDL, W explicit operation and XPath |
 | §10.4 item definitions | XSD numerics, text, boolean, ISO temporal values and bound XML elements | Typed association boundaries | O overflow and XML payload checks |
-| §13.2 correlated creation | Partial | Single starts and message correlation | O instantiating receive, Z participant and two orders |
+| §13.2 correlated creation | Multiple parallel start barrier and parallel gateway branches | Durable group per definition and key | O restore, W deferred pair and concurrent delivery in `message_delivery_race_spec.rb` |
+| §9 conversations | Nested nodes, links and call mappings | Reuse an active instance for related starts | O call cycle, W conversation join and key reuse |
+| §9 directed messages | Resolved participant and node | Address retained through TTL buffering | W skip nonmatching envelope and deliver next |
 | §13.3.1 outgoing activity conditions | Tested | Recoverable incident | W retries without redispatch |
 | §13.3.2 startQuantity and completionQuantity | Tested on incoming and outgoing edges | Persisted token counts | O two arrivals and three outputs |
 | §13.3.2 required and optional I/O sets | Ordered presence check | Resume on data change or incident repair | O alternatives and explicit null, W missing input and output |
 | §10.4.2 associations and types | Partial | Host variables | O copy, transformation and assignment by field path |
-| §13.3 loop and multiple instances | Partial | Sequential and parallel | O and Z early completion, cancellation, restore |
+| §13.3.7 multiple instances | All, One, None and conditional Complex | Signal dispatch through the host | O counters across restore, Z early completion and cancellation |
 | §13.4 joins and event races | Partial | Persisted | O excess arrivals, Z AND/OR and three race outcomes |
 | §13.5 message, signal, condition and timer | Partial | Durable subscriptions | O and Z event subprocesses, repeated delivery and timers |
 | §13.5 error and compensation | Partial | Persisted work queue | O unwind on escaping error, async throw, compensation event subprocess per iteration, Z explicit undo |
@@ -69,11 +71,30 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §§9–10, collaboration | Participants, optional process references, multiplicity, nested lanes, associations, text annotations, conversations and typed message endpoints | A lane has no access-control semantics. Choreography and conversation transformations are outside execution. |
 | §13.2, scopes | Explicit and implicit starts, embedded scopes, event handlers, call activities, termination and independent tokens | The host owns remote call selection and cancellation. The engine does not coordinate deployment versions. |
 | §13.3, work | Manual pass-through, explicit receive instantiation, send publisher, service operations, global task references, resource roles and ad-hoc selection | A user task requires a host. Service keys, identity, transport and transactionality are host contracts. Some global task types, rendering, IAM resolution and complex ad-hoc behavior require a host. |
-| §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Custom multi-instance behavior definitions are unsupported. |
-| §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Arbitrary cyclic synchronization and parallel instantiating gateways need further tests and implementation. |
-| §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions. Top-level parallel multiple starts, mixed conditional starts and grouped conversation starts require a persistent collector. Conditional starts use caller-supplied variables. |
+| §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Complex rules support signal and escalation throws. Arbitrary implicit event input mappings are rejected. |
+| §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Parallel instantiating gateways track outstanding members. Arbitrary cyclic synchronization remains unverified. |
+| §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions. Top-level groups accept a trigger index. The host owns correlation, storage and delivery. Mixed conditional starts require external facts. Conditional starts use caller-supplied variables. |
 | §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. Assignments support object paths, not arbitrary XPath updates. Built-in types and registered global elements cover a subset of XSD. |
 | §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
+
+## Start groups
+
+A parallel multiple start collects triggers before it takes its outgoing flows.
+An instantiating parallel event gateway admits one path at a time. It keeps
+the instance open until every path has started. Conversation membership alone
+does not keep a finished process alive. For each member, look up its immutable
+`start_group` on the compiled entry node. Select a live instance by definition,
+group id and correlation information. Use `context.start(start_event_id: id,
+start_trigger_index: index, variables: data)` for the first arrival and
+`root.accept_start(id, index: index, variables: data)` for the next. The pending
+members survive snapshot restoration. A repeated member cannot satisfy a different
+member. The host may open a second group with the same key.
+
+Call conversations resolve participant associations and check references and
+cycles. Automatic conversation expansion, selecting a participant from a pool
+with multiplicity, and cross-deployment correlation require host decisions.
+Workflow groups message triggers by the supplied key and unkeyed signals and
+timers separately. Mixing both policies within a group is rejected.
 
 ## Host integration
 

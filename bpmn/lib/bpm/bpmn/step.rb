@@ -2,7 +2,7 @@
 
 module BPM::BPMN
   class Step < Element
-    attr_accessor :start_quantity, :completion_quantity
+    attr_accessor :start_quantity, :completion_quantity, :start_group
     attr_accessor :for_compensation, :compensation_handler
     attr_accessor :incoming, :outgoing, :default, :default_ref, :multi_instance
     attr_reader :attachments
@@ -107,6 +107,24 @@ module BPM::BPMN
 
   class MultiInstance < Element
     attr_accessor :sequential, :cardinality, :owner, :completion_condition
+
+    attr_accessor :behavior, :progress_events
+
+    def emit_progress(body, counts, values)
+      return if behavior == "One" && counts.fetch("numberOfCompletedInstances") != 1
+      progress_events.each do |condition, event|
+        next if condition && body.evaluate_expression(condition, variables: values) != true
+        event.event_definitions.each do |definition|
+          case definition
+          when SignalEventDefinition
+            body.throw_signal(body.evaluate_expression(definition.signal_name), variables: counts.dup)
+          when EscalationEventDefinition
+            body.throw_escalation(definition.escalation_code, variables: counts.dup)
+          end
+          return if body.ended?
+        end
+      end
+    end
 
     attr_accessor :input_ref, :output_ref, :input_item, :output_item
 

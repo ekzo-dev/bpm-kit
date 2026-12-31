@@ -121,7 +121,7 @@ module BPM::BPMN
   end
 
   class EventBasedGateway < Gateway
-    attr_accessor :instantiate
+    attr_accessor :instantiate, :parallel
 
     def execute(execution)
       return super unless instantiate
@@ -137,6 +137,7 @@ module BPM::BPMN
     # all other waiting events must be canceled.
     #
     def cancel_waiting_events(winner)
+      return if parallel
       flow_ids = outgoing.map(&:id)
       winner.parent.children.each do |candidate|
         next if candidate == winner || candidate.ended?

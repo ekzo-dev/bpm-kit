@@ -12,16 +12,41 @@ module BPM::BPMN
   end
 
   class Collaboration < Element
-    attr_reader :conversations, :participants, :message_flows, :artifacts
+    attr_reader :links, :conversations, :participants, :message_flows, :artifacts
 
     def initialize(**attributes)
       super
-      @conversations = []
+      @conversations, @links = [], []
       @participants, @message_flows, @artifacts = [], [], []
     end
 
+    def all_conversations = conversations.flat_map { |node| [node] + node.descendants }
+
+    def check_calls!(ancestors = [])
+      return if @checked || frozen?
+      invalid!("Recursive conversation call") if ancestors.include?(self)
+      all_conversations.each { |node| node.called&.check_calls!(ancestors + [self]) }
+      @checked = true
+    end
+
     def wire_references(definitions)
-      conversations.each do |conversation|
+      nodes = all_conversations
+      links.each do |link|
+        pool, node = [link.source_ref, link.target_ref].partition { |ref| participants.any? { |p| p.id == ref } }
+        conversation = nodes.find { |item| item.id == node.first }
+        link.invalid!("Invalid conversation link") unless pool.one? && conversation
+        conversation.participant_refs |= pool
+      end
+      nodes.each do |conversation|
+        if conversation.called_ref
+          called = conversation.called = definitions.lookup(conversation.called_ref, Collaboration)
+          conversation.invalid!("Unknown called collaboration") unless called
+          conversation.associations.each do |inner, outer|
+            unless called.participants.any? { |p| p.id == inner } && participants.any? { |p| p.id == outer }
+              conversation.invalid!("Unknown participant mapping")
+            end
+          end
+        end
         unless (conversation.participant_refs - participants.map(&:id)).empty? &&
             (conversation.message_flow_refs - message_flows.map(&:id)).empty?
           conversation.invalid!("Unknown conversation endpoint")
@@ -54,6 +79,14 @@ module BPM::BPMN
             flow.invalid!("Message does not match endpoint #{node.id.inspect}")
           end
           node.add_message_flow(flow)
+        end
+      end
+      nodes.each do |conversation|
+        referenced = message_flows.select { |flow| conversation.message_flow_refs.include?(flow.id) }
+        referenced.group_by { |flow| flow.target_participant.process }.each do |process, flows|
+          next unless process
+          starts = flows.map(&:target).uniq & (process.start_events + process.message_starters)
+          process.group_starts(conversation, "conversation", starts) if starts.size > 1
         end
       end
     end

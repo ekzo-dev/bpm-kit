@@ -38,10 +38,10 @@ module BPM::BPMN
 
     def registry = engine.registry
 
-    def start(process_id: nil, start_event_id: nil, variables: {})
+    def start(process_id: nil, start_event_id: nil, variables: {}, start_trigger_index: nil)
       process = process_id ? process_by_id(process_id) : default_process
       raise ExecutionError.new(process_id ? "Process #{process_id} not found." : "No default process found.") if process.blank?
-      execution = Execution.start(context: self, process: process, start_event_id: start_event_id, variables: variables)
+      execution = Execution.start(context: self, process: process, start_event_id: start_event_id, variables: variables, start_trigger_index: start_trigger_index)
       execution
     end
 
@@ -58,7 +58,10 @@ module BPM::BPMN
         raise ExecutionError, "Ambiguous start for message #{message_name.inspect}"
       end
       matches.map do |process, entry|
-        start(process_id: process.id, variables: variables, start_event_id: entry.id)
+        index = if entry.is_a?(Event)
+          entry.event_definitions.index { |d| d.is_a?(MessageEventDefinition) && d.message_name == message_name }
+        end
+        start(process_id: process.id, variables: variables, start_event_id: entry.id, start_trigger_index: index)
       end
     end
 

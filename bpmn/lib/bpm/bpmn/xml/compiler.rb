@@ -56,6 +56,7 @@ module BPM::BPMN
         "globalScriptTask" => %w[scriptLanguage],
         "interface" => %w[implementationRef], "operation" => %w[implementationRef], "serviceTask" => %w[operationRef],
         "definitions" => %w[targetNamespace exporter exporterVersion expressionLanguage typeLanguage],
+        "callConversation" => %w[calledCollaborationRef], "conversationLink" => %w[sourceRef targetRef],
         "messageFlow" => %w[sourceRef targetRef messageRef], "participantMultiplicity" => %w[minimum maximum],
         "association" => %w[sourceRef targetRef associationDirection], "textAnnotation" => %w[textFormat],
         "resourceParameter" => %w[type isRequired], "resourceParameterBinding" => %w[parameterRef],
@@ -71,7 +72,7 @@ module BPM::BPMN
         "escalationEventDefinition" => %w[escalationRef], "signalEventDefinition" => %w[signalRef],
         "compensateEventDefinition" => %w[activityRef waitForCompletion],
         "standardLoopCharacteristics" => %w[testBefore loopMaximum],
-        "multiInstanceLoopCharacteristics" => %w[isSequential], "participant" => %w[processRef]
+        "multiInstanceLoopCharacteristics" => %w[isSequential behavior oneBehaviorEventRef noneBehaviorEventRef], "participant" => %w[processRef]
       }.freeze
 
       def initialize(engine, mode, ancestors: [])
@@ -138,7 +139,7 @@ module BPM::BPMN
             @definitions.add(store, @definitions.data_stores)
             next
           end
-          if node.name == "collaboration"
+          if %w[collaboration globalConversation].include?(node.name)
             read_collaboration(node)
             next
           end
@@ -166,6 +167,7 @@ module BPM::BPMN
         @definitions.interfaces.each { |api| api.operations.each { |op| op.resolve(@definitions) } }
         @definitions.processes.each { |process| process.wire_references(@definitions) }
         @definitions.collaborations.each { |entry| entry.wire_references(@definitions) }
+        @definitions.collaborations.each(&:check_calls!)
         Document.validate!(document)
         @mode == :validate ? @definitions : @definitions.freeze_model
       end
@@ -198,7 +200,7 @@ module BPM::BPMN
         end
         @ids[id] = node.line if id
         element = type.new(id: id, name: node["name"], line: node.line, engine: @engine)
-        if (element.is_a?(Step) || element.is_a?(SequenceFlow)) && id.blank?
+        if (element.is_a?(Step) || element.is_a?(SequenceFlow)) && id.blank? && node.name != "event"
           element.invalid!("The #{node.name} is missing its id")
         end
         owner = node.name
@@ -361,6 +363,15 @@ module BPM::BPMN
             end
           when "loopCondition"
             element.condition = formal_expression(child, element)
+          when "complexBehaviorDefinition"
+            unsupported!(child, element) unless element.is_a?(MultiInstance) && element.behavior == "Complex"
+            rule = build(child, Element)
+            parts = child.element_children.reject { |part| part.name == "documentation" }
+            parts.each { |part| standard!(part, rule) }
+            rule.invalid!("Expected a condition and an implicit throw") unless parts.map(&:name) == %w[condition event]
+            event = build(parts.last, IntermediateThrowEvent)
+            read_children(parts.last, event)
+            element.progress_events << [formal_expression(parts.first, rule), event]
           when "completionCondition"
             unsupported!(child, element) unless element.is_a?(MultiInstance) || element.is_a?(AdHocSubProcess)
             element.completion_condition = formal_expression(child, element)
@@ -407,7 +418,8 @@ module BPM::BPMN
         case step
         when EventBasedGateway
           step.instantiate = boolean(node["instantiate"])
-          unsupported!(node, step) if node["eventGatewayType"] == "Parallel"
+          step.parallel = node["eventGatewayType"] == "Parallel"
+          step.invalid!("A parallel event gateway must instantiate") if step.parallel && !step.instantiate
         when AdHocSubProcess
           step.sequential = node["ordering"] == "Sequential"
           step.cancel_remaining = boolean(node["cancelRemainingInstances"], default: true)
@@ -449,7 +461,20 @@ module BPM::BPMN
         loop = owner.multi_instance = build(node, MultiInstance)
         loop.owner = owner
         loop.sequential = boolean(node["isSequential"])
+        loop.behavior = node["behavior"] || "All"
+        loop.progress_events = []
+        refs = %w[noneBehaviorEventRef oneBehaviorEventRef].select { |attr| node[attr] }
+        expected = %w[None One].include?(loop.behavior) ? ["#{loop.behavior.downcase}BehaviorEventRef"] : []
+        owner.invalid!("Inconsistent multi-instance event references") unless refs == expected
+        if refs.any?
+          definition = @event_declarations[reference(node, node[refs.first])]
+          owner.invalid!("Expected a signal event reference") unless definition.is_a?(SignalEventDefinition)
+          event = IntermediateThrowEvent.new(engine: @engine)
+          event.event_definitions << definition
+          loop.progress_events << [nil, event]
+        end
         read_children(node, loop)
+        owner.invalid!("Missing complex behavior") if loop.behavior == "Complex" && loop.progress_events.empty?
         if node.element_children.count { |child| %w[loopCardinality loopDataInputRef].include?(child.name) } + (loop.extensions[:loop] ? 1 : 0) != 1
           owner.invalid!("Expected exactly one loop cardinality or collection")
         end
@@ -528,7 +553,12 @@ module BPM::BPMN
           case child.name
           when "documentation" then next
           when "correlationKey" then read_correlation_key(child)
-          when "conversation" then read_conversation(child, collaboration)
+          when "conversation", "callConversation", "subConversation" then read_conversation(child, collaboration)
+          when "conversationLink"
+            link = build(child, Association)
+            read_children(child, link)
+            link.source_ref, link.target_ref = %w[sourceRef targetRef].map { |attr| reference(child, child[attr]) }
+            collaboration.links << link
           when "participant"
             pool = build(child, Participant)
             pool.process_ref = reference(child, child["processRef"])
