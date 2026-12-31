@@ -12,7 +12,8 @@ module BPM::BPMN
     attr_accessor :resetting, :start_trigger_index, :start_group_id, :pending_starts
     attr_accessor :timer_occurrence, :event_scope_id, :trigger_index, :rearm_from
     attr_accessor :wait_reason, :event_gateway_id, :uncaught_error_code
-    private attr_writer :selected_input_set
+    attr_reader :event_phase
+    private attr_writer :selected_input_set, :event_phase
 
     delegate :print, to: :printer
 
@@ -126,7 +127,7 @@ module BPM::BPMN
 
     # The host looks up the active instance by definition, group and correlation key.
     def accept_start(event_id, index: 0, variables: {})
-      raise ExecutionError, "No active start group" if ended? || !start_group_id
+      raise ExecutionError, "No active start group" if ended? || event_phase || !start_group_id
       step.accept_start(self, event_id, index, variables)
       check_conditions
       self
@@ -135,7 +136,7 @@ module BPM::BPMN
     def execute_steps(steps)
       @pending_entries = steps.map(&:id) if steps.size > 1
       steps.each_with_index do |step, index|
-        break if ended?
+        break if ended? || event_phase
         @starting_paths = index + 1 < steps.size
         @pending_entries&.shift
         execute_step(step)
@@ -146,8 +147,32 @@ module BPM::BPMN
     end
 
     def paths_finished?
+      # An interrupt also cancels branches that have yet to be visited in
+      # the current fork. The handler itself may finish synchronously.
+      return children.all?(&:ended?) if event_phase && event_phase != "Completing"
       !@starting_paths && pending_starts.blank? && children.all?(&:path_ended?)
     end
+
+    # §13.5.4. Keep these BPMN phases separate from the host's execution
+    # status. The parent stays live until all its running handlers finish.
+    def interrupt_for_event(trigger)
+      @event_phase = trigger.step.is_error? ? "Failing" : "Terminating"
+      @pending_starts = nil
+      children.each { |child| child.terminate unless child == trigger || child.ended? }
+    end
+
+    def check_event_completion
+      return if event_phase || @starting_paths || pending_starts.present?
+      return unless step.is_a?(Process) && step.sub_processes.any?(&:triggered_by_event)
+      return unless children.all? { |child| child.path_ended? || child.running_event_handler? }
+
+      @event_phase = "Completing"
+      children.each { |child| child.terminate if child.event_scope_id && !child.ended? }
+    end
+    protected :check_event_completion
+
+    def running_event_handler? = step.is_a?(SubProcess) && step.triggered_by_event && !ended?
+    protected :running_event_handler?
 
     def execute_step(step, attached_to: nil, sequence_flow: nil, event_gateway_id: nil, **options)
       if sequence_flow && step.start_quantity > 1
@@ -244,6 +269,7 @@ module BPM::BPMN
         @wait_reason = nil
         return true
       end
+      check_event_completion
       @status = "completing"
       @wait_reason = "output_set"
       false
@@ -393,6 +419,7 @@ module BPM::BPMN
 
     def end(notify_parent = false)
       @wait_reason = nil
+      @event_phase = nil
       @status = "completed" unless status == "terminated"
       register_compensation if step.compensation_handler || compensation_stack
       propagate_variables unless terminated?
@@ -415,6 +442,7 @@ module BPM::BPMN
       elsif parent.paths_finished?
         parent.has_ended(self)
       else
+        parent.check_event_completion
         parent.reconsider_joins
       end
     end
@@ -426,7 +454,7 @@ module BPM::BPMN
     def take_all(sequence_flows)
       @pending_flows = sequence_flows.map(&:id) if sequence_flows.size > 1
       sequence_flows.each_with_index do |sequence_flow, index|
-        break if parent.ended?
+        break if parent.ended? || parent.event_phase
         @pending_outgoing = index + 1 < sequence_flows.size
         @pending_flows&.shift
         take(sequence_flow)
@@ -814,6 +842,7 @@ module BPM::BPMN
         multi_instance_items: multi_instance_items && context.registry.codec.serialize(multi_instance_items),
         children: children.map { |child| child.as_json },
       }.transform_values(&:presence).compact.tap do |snapshot|
+        snapshot[:event_phase] = event_phase if event_phase
         # An empty queue means the final handler is still running.
         snapshot[:compensation_queue] = [] if compensation_queue&.empty?
       end

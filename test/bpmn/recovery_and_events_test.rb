@@ -19,6 +19,100 @@ module BPM::BPMN
       end.join
     end
 
+    def event_handler(trigger = '<messageEventDefinition messageRef="msg"/>', interrupt: false)
+      <<~XML
+        <subProcess id="handler" triggeredByEvent="true">
+          <startEvent id="on" isInterrupting="#{interrupt}">#{trigger}</startEvent>
+          #{path("on", "react", "done")}<task id="react"/><endEvent id="done"/>
+        </subProcess>
+      XML
+    end
+
+    def process_state(root)
+      XPathBindings.new(root, root.scope_variables, nil).read("getProcessInstanceAttribute", %w[p state])
+    end
+
+    it "stops accepting events after the last normal path but drains every running handler" do
+      xml = model(<<~XML, '<message id="msg" name="notice"/>')
+        <startEvent id="s"/>#{path("s", "work", "end")}#{path("s", "other", "end")}
+        <task id="work"/><task id="other"/><endEvent id="end"/>
+        #{event_handler}
+      XML
+      root = engine.start(xml)
+      root.throw_message("notice")
+      root.child_by_step_id("work").signal
+      assert_equal "Active", process_state(root)
+      root.throw_message("notice")
+      root.child_by_step_id("other").signal
+      root = engine.restore(xml, execution_state: root.serialize)
+      refute root.children.any? { |node| node.event_scope_id && !node.ended? }
+      assert_equal "Completing", process_state(root)
+      root.throw_message("notice")
+      assert_equal %w[react react], active_jobs(root).map { |job| job.step.id }
+      active_jobs(root).first.signal
+      refute root.ended?
+      root = engine.restore(xml, execution_state: root.serialize)
+      active_jobs(root).first.signal
+      assert root.completed?
+      assert_equal "Completed", process_state(root)
+    end
+
+    it "withdraws grouped start subscriptions while the embedded scope waits for a required output" do
+      triggers = '<messageEventDefinition messageRef="msg"/><signalEventDefinition signalRef="sig"/>'
+      xml = model(<<~XML, '<message id="msg" name="notice"/><signal id="sig" name="alert"/>')
+        <startEvent id="s"/>#{path("s", "sub", "end")}<endEvent id="end"/>
+        <subProcess id="sub">
+          <ioSpecification>
+            <dataOutput id="value"/><inputSet/><outputSet><dataOutputRefs>value</dataOutputRefs></outputSet>
+          </ioSpecification>
+          <startEvent id="begin"/>#{path("begin", "endSub")}<endEvent id="endSub"/>
+          #{event_handler(triggers)}
+        </subProcess>
+      XML
+      root = engine.start(xml)
+      sub = root.child_by_step_id("sub")
+      assert_equal "output_set", sub.wait_reason
+      assert sub.child_by_step_id("on").children.all?(&:terminated?)
+      sub.throw_message("notice")
+      assert_empty active_jobs(root)
+      sub.retry_transition("value" => 1)
+      assert root.completed?
+    end
+
+    it "keeps the original context available to a terminating interrupt handler across restore" do
+      xml = model(<<~XML, '<message id="msg" name="notice"/>')
+        <startEvent id="s"/>#{path("s", "work", "end")}<task id="work"/><endEvent id="end"/>
+        #{event_handler(interrupt: true)}
+      XML
+      root = engine.start(xml, variables: { "ticket" => 12 })
+      root.throw_message("notice")
+      root = engine.restore(xml, execution_state: root.serialize)
+      assert_equal "Terminating", process_state(root)
+      assert root.child_by_step_id("work").terminated?
+      assert_equal 12, active_jobs(root).first.scope_variables["ticket"]
+      active_jobs(root).first.signal
+      assert root.completed?
+    end
+
+    it "cancels unstarted fork branches when the first path raises a handled error" do
+      xml = model(<<~XML, '<error id="err" errorCode="oops"/>')
+        <startEvent id="s"/>#{path("s", "bad")}#{path("s", "unexpected", "end")}
+        <endEvent id="bad"><errorEventDefinition errorRef="err"/></endEvent>
+        <task id="unexpected"/><endEvent id="end"/>
+        #{event_handler('<errorEventDefinition errorRef="err"/>', interrupt: true)}
+      XML
+      root = engine.start(xml)
+      assert_equal ["react"], active_jobs(root).map { |job| job.step.id }
+      assert_equal "Failing", process_state(root)
+      active_jobs(root).first.signal
+      assert root.completed?
+
+      inline = xml.sub(path("on", "react", "done"), path("on", "done")).sub('<task id="react"/>', "")
+      root = engine.start(inline)
+      assert root.completed?
+      assert_nil root.child_by_step_id("unexpected")
+    end
+
     def nested_loop(sequential, stop: false)
       condition = '<completionCondition xsi:type="tFormalExpression">numberOfCompletedInstances = 1</completionCondition>' if stop
       model(<<~XML)

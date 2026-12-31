@@ -135,7 +135,7 @@ module BPM::BPMN
 
     def attribute(node, name)
       return unless node
-      return STATES[node.status] if name == "state"
+      return node.event_phase || STATES[node.status] if name == "state"
       return node.multi_instance_index + 1 if name == "loopCounter" && node.multi_instance_instance
       return unless node.step.multi_instance?
 

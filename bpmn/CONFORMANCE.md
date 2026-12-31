@@ -51,7 +51,7 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §8.5 service contracts | Registered WSDL ports, operation messages | Connector selected by registered implementation URI | O WSDL, W explicit operation and XPath |
 | §8.4.10 item definitions | XSD numerics, text, boolean, calendar, duration, identifiers, binary text, registered XML elements and named types | Typed association boundaries | O overflow and XML payloads, D lexical validation |
 | §13.2 correlated creation | Multiple parallel start barrier and parallel gateway branches | Durable group per definition and key | O restore, W deferred pair and concurrent delivery in `message_delivery_race_spec.rb` |
-| §9 conversations | Nested nodes, links and call mappings | Reuse an active instance for related starts | O call cycle, W conversation join and key reuse |
+| §9 conversations | Nested nodes, links and call mappings | Reuse an instance while it accepts related starts | O call cycle, W conversation join, queued arrivals during completion and key reuse |
 | §9 directed messages | Resolved participant and node | Address retained through TTL buffering | W skip nonmatching envelope and deliver next |
 | §13.3.1 outgoing activity conditions | Tested | Recoverable incident | W retries without redispatch |
 | §13.3.2 startQuantity and completionQuantity | Tested on incoming and outgoing edges | Persisted token counts | O two arrivals and three outputs |
@@ -119,7 +119,8 @@ case. It does not imply support for every combination in a clause.
 | §13.5.2 | Intermediate catches respect alternative and parallel triggers. Sibling writes can satisfy a condition. | O multiple and conditional catches, H `multiple_catch` and `conditional_catch` | Z records two broker rejections |
 | §13.5.3 | A winning message preserves an independent timer deadline and finite repetition budget. Escalation can win a multiple boundary catch. | R rearming and escalation, Z `finite_timer_boundary` | The host owns delivery timing |
 | §13.5.3–4 | Error boundaries and error event subprocesses must interrupt their hosts. | Transaction tests reject non-interrupting errors | Error codes are host-supplied for external tasks |
-| §13.5.4 | Event subprocesses can remain subscribed across repeated and overlapping deliveries until the enclosing scope ends. | O passive cleanup, Z and H `overlapping_event_handlers` | External triggers need host delivery |
+| §13.5.4 | Non-interrupting event subprocesses accept repeated deliveries while ordinary paths run. Completing withdraws start subscriptions and waits for all active handlers. | R parallel paths, restore and missing output, Z and H `overlapping_event_handlers`, H `event_scope_completion` | Z confirms that Zeebe 8.7.32 starts another handler for a late signal. Workflow follows §13.5.4 |
+| §13.5.4 | An interrupt stops the other paths, including pending fork branches. XPath reports Failing for errors and Terminating for other interrupts until the handler finishes. | R synchronous and suspended handlers, W queued conversation starts | External triggers need host delivery |
 | §13.5.5 | Completed embedded work passes its default compensation to the enclosing scope in completion order. Unwind in reverse, retaining each snapshot. | R sequential and parallel, H and Z `nested_compensation`, W nested transaction cancellation | Only local scopes. No external compensation coordinator |
 | §13.5.5 | A compensation event subprocess can address completed work in its parent by activity ID and unwind the remainder once. Each iteration gets its own stack and snapshot. | R sequential, parallel and asynchronous recursive handlers, W transaction reload, H `recursive_compensation` | Z verifies that Zeebe 8.7.32 rejects compensation starts inside event subprocesses. No cross-instance recovery |
 | §13.5.6 | Termination ends sibling work in the current scope while a normal end lets the other branch continue. | Z `scope_terminate` and `scope_normal` | Separate scopes tested explicitly |
@@ -135,7 +136,8 @@ group id and correlation information. Use `context.start(start_event_id: id,
 start_trigger_index: index, variables: data)` for the first arrival and
 `root.accept_start(id, index: index, variables: data)` for the next. The pending
 members survive snapshot restoration. A repeated member cannot satisfy a different
-member. The host may open a second group with the same key.
+member. A root with an `event_phase` in its snapshot is finishing and cannot
+accept new starts. The host may open a second group with the same key.
 
 Call conversations resolve participant associations and check references and
 cycles. Automatic conversation expansion, selecting a participant from a pool

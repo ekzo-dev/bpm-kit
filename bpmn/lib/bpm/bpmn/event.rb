@@ -157,7 +157,7 @@ module BPM::BPMN
       scope = execution.parent
       process = scope.step.element_by_id(execution.event_scope_id)
       if interrupting
-        scope.children.each { |child| child.terminate unless child == execution || child.ended? }
+        scope.interrupt_for_event(execution)
       elsif event_definitions.size > 1 || !is_timer? || timer_event_definition.recurring?
         scope.execute_step(self, event_scope_id: process.id, rearm_from: event_definitions.size > 1 ? execution : nil,
           timer_occurrence: execution.timer_occurrence.to_i + 1, condition: execution.condition)
