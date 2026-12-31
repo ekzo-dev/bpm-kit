@@ -2,6 +2,7 @@
 
 module BPM::BPMN
   class Gateway < Step
+    attr_accessor :direction
 
     def synchronizing? = false
 

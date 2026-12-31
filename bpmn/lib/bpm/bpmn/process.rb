@@ -260,13 +260,22 @@ module BPM::BPMN
       end
 
       if event.event_definitions.size > 1
-        throws = [MessageEventDefinition, SignalEventDefinition, EscalationEventDefinition]
-        if event.is_throwing? && event.event_definitions.any? { |d| !throws.include?(d.class) }
-          event.invalid!("Unsupported combination of throw definitions")
+        if event.is_throwing?
+          # A terminal result interrupts the throwing execution. Emit the
+          # other results first, regardless of XML declaration order.
+          terminal, results = event.event_definitions.partition do |definition|
+            definition.is_a?(ErrorEventDefinition) || definition.is_a?(CancelEventDefinition) ||
+              definition.is_a?(TerminateEventDefinition)
+          end
+          event.invalid!("Conflicting terminal results") if terminal.size > 1 || (terminal.any? && !event.is_a?(EndEvent))
+          allowed = [MessageEventDefinition, SignalEventDefinition, EscalationEventDefinition, CompensateEventDefinition]
+          event.invalid!("Unsupported combination of throw definitions") unless results.all? { |d| allowed.include?(d.class) }
+          event.event_definitions = results + terminal
         end
         allowed = [MessageEventDefinition, SignalEventDefinition, TimerEventDefinition, ConditionalEventDefinition]
         if event.is_a?(BoundaryEvent) || (triggered_by_event && event.is_a?(StartEvent))
           allowed << EscalationEventDefinition
+          allowed << ErrorEventDefinition unless event.parallel_multiple
         end
         if event.is_catching? && event.event_definitions.any? { |d| !allowed.include?(d.class) }
           event.invalid!("Unsupported combination of catch definitions")

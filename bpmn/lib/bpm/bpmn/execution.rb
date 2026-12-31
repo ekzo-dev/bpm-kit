@@ -12,6 +12,7 @@ module BPM::BPMN
     attr_accessor :resetting, :start_trigger_index, :start_group_id, :pending_starts
     attr_accessor :timer_occurrence, :event_scope_id, :trigger_index, :rearm_from
     attr_accessor :wait_reason, :event_gateway_id, :uncaught_error_code
+    attr_accessor :next_throw_index
     attr_reader :event_phase
     private attr_writer :selected_input_set, :event_phase
 
@@ -156,7 +157,12 @@ module BPM::BPMN
     # §13.5.4. Keep these BPMN phases separate from the host's execution
     # status. The parent stays live until all its running handlers finish.
     def interrupt_for_event(trigger)
-      @event_phase = trigger.step.is_error? ? "Failing" : "Terminating"
+      error = if trigger.children.empty?
+        trigger.step.is_error?
+      else
+        trigger.children.any? { |child| child.completed? && child.trigger_definition.is_a?(ErrorEventDefinition) }
+      end
+      @event_phase = error ? "Failing" : "Terminating"
       @pending_starts = nil
       children.each { |child| child.terminate unless child == trigger || child.ended? }
     end
@@ -843,6 +849,7 @@ module BPM::BPMN
         children: children.map { |child| child.as_json },
       }.transform_values(&:presence).compact.tap do |snapshot|
         snapshot[:event_phase] = event_phase if event_phase
+        snapshot[:next_throw_index] = next_throw_index if next_throw_index
         # An empty queue means the final handler is still running.
         snapshot[:compensation_queue] = [] if compensation_queue&.empty?
       end

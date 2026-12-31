@@ -98,9 +98,19 @@ module BPM::BPMN
     end
 
     def execute(execution)
-      event_definitions.each do |definition|
+      offset = execution.next_throw_index || 0
+      execution.next_throw_index = nil if offset.positive?
+      offset.upto(event_definitions.size - 1) do |index|
         break if execution.ended?
+        definition = event_definitions[index]
+        # Synchronous compensation may pause at a job. Resume at the next
+        # result without publishing earlier messages or signals again.
+        if definition.is_a?(CompensateEventDefinition) && !definition.asynchronous
+          execution.next_throw_index = index + 1 if index + 1 < event_definitions.size
+          return definition.execute(execution)
+        end
         definition.execute(execution)
+        break if execution.compensation_queue
       end
     end
 

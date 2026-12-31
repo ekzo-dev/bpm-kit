@@ -75,7 +75,8 @@ module BPM::BPMN
       scopes = []
       unwind_from = 0
       cursor = self
-      while (scope = cursor.parent) && scope != boundary&.parent
+      watcher = boundary&.trigger_index ? boundary.parent : boundary
+      while (scope = cursor.parent) && scope != watcher&.parent
         scopes << [scope, cursor] if scope.step.is_a?(Process)
         # §10.3.5. An error escaping a transaction is a hazard. Only a
         # Cancel rolls it back. Enclosing ordinary scopes still use §13.5.5.
@@ -134,8 +135,13 @@ module BPM::BPMN
           cursor = self
           while cursor.parent
             cursor = cursor.parent
-            target = cursor.children.find { |child| child.id == recovery["target"] }
-            return target.signal(recovery.fetch("payload")) if target&.waiting?
+            cursor.children.each do |child|
+              target = child
+              if child.step.is_a?(Event) && !child.waiting? && !child.ended?
+                target = child.children.find { |part| part.id == recovery["target"] }
+              end
+              return target.signal(recovery.fetch("payload")) if target&.waiting? && target.id == recovery["target"]
+            end
           end
           cursor.uncaught_error_code = recovery.fetch("code")
           cursor.terminate
@@ -146,6 +152,9 @@ module BPM::BPMN
           end
           raise ExecutionError, "Transaction has no active cancel boundary" unless boundary
           boundary.signal
+        elsif next_throw_index
+          @compensating = false
+          step.execute(self)
         else
           step.leave(self)
         end

@@ -173,6 +173,9 @@ module BPM::BPMN
         @definitions.collaborations.each { |entry| entry.wire_references(@definitions) }
         @definitions.collaborations.each(&:check_calls!)
         Document.validate!(document)
+        unless @mode == :runtime
+          @definitions.processes.each { |process| ExecutionRules.check(process) if process.is_executable }
+        end
         @mode == :validate ? @definitions : @definitions.freeze_model
       end
 
@@ -243,7 +246,10 @@ module BPM::BPMN
               next
             end
           when "gatewayDirection"
-            next if element.is_a?(Gateway)
+            if element.is_a?(Gateway)
+              element.direction = attr.value
+              next
+            end
           when "method"
             next if element.is_a?(Transaction) && attr.value == "##Compensate"
           when "default"
