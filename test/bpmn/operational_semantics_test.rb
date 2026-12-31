@@ -200,6 +200,51 @@ module BPM::BPMN
       assert_equal 1, root.children.first.children.count(&:terminated?)
     end
 
+    it "counts duplicate complex inputs, consumes one per edge and serializes reset rounds" do
+      xml = model(<<~XML)
+        <startEvent id="s"/><task id="left" completionQuantity="3"/><task id="right" completionQuantity="2"/>
+        #{flow("s", "left")}#{flow("s", "right")}
+        #{flow("left", "g", "x")}#{flow("right", "g", "y")}
+        <complexGateway id="g"><activationCondition>x &gt;= 2</activationCondition></complexGateway>
+        <sequenceFlow id="out" sourceRef="g" targetRef="t">
+          <conditionExpression xsi:type="tFormalExpression">waitingForStart</conditionExpression>
+        </sequenceFlow><task id="t"/>
+      XML
+      root = engine.start(xml)
+      root.child_by_step_id("left").signal
+      assert_equal 1, root.children_by_step_id("t").size
+      assert_equal 2, root.children_by_step_id("g").first.local_variables["x"]
+      assert_equal 1, root.children_by_step_id("g").count(&:resetting)
+      root = engine.restore(xml, execution_state: root.serialize)
+      root.child_by_step_id("right").signal
+      assert_equal 2, root.children_by_step_id("t").size
+      visits = root.children_by_step_id("g")
+      assert_equal [%w[x y], %w[x y], %w[x]], visits.map(&:tokens_in)
+      assert_equal 1, visits.last.local_variables["x"]
+      assert_equal "join", visits.last.wait_reason
+    end
+
+    it "waits for a loop exit upstream of an inclusive merge across a restore" do
+      xml = model(<<~XML)
+        <startEvent id="s"/><task id="left"/><task id="right"/>
+        <exclusiveGateway id="loop" default="exit"/><inclusiveGateway id="merge"/><task id="after"/>
+        #{flow("s", "left")}#{flow("s", "right")}#{flow("left", "merge")}#{flow("right", "loop")}
+        <sequenceFlow id="again" sourceRef="loop" targetRef="right">
+          <conditionExpression xsi:type="tFormalExpression">repeat</conditionExpression>
+        </sequenceFlow>
+        #{flow("loop", "merge", "exit")}#{flow("merge", "after")}
+      XML
+      root = engine.start(xml)
+      root.child_by_step_id("left").signal
+      root.child_by_step_id("right").signal("repeat" => true)
+      root = engine.restore(xml, execution_state: root.serialize)
+      assert_equal ["right"], root.waiting_tasks.map { |task| task.step.id }
+      root.child_by_step_id("right").signal("repeat" => false)
+      assert_equal ["after"], root.waiting_tasks.map { |task| task.step.id }
+      root.child_by_step_id("after").signal
+      assert root.completed?
+    end
+
     it "persists a complex gateway activation until the late input resets it" do
       xml = model(<<~XML)
         <startEvent id="s"/><task id="a"/><task id="b"/>#{flow("s", "a")}#{flow("s", "b")}

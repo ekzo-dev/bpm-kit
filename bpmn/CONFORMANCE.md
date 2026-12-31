@@ -72,10 +72,24 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §13.2, scopes | Explicit and implicit starts, embedded scopes, event handlers, call activities, termination and independent tokens | The host owns remote call selection and cancellation. The engine does not coordinate deployment versions. |
 | §13.3, work | Manual pass-through, explicit receive instantiation, send publisher, service operations, global task references, resource roles and ad-hoc selection | A user task requires a host. Service keys, identity, transport and transactionality are host contracts. Some global task types, rendering, IAM resolution and complex ad-hoc behavior require a host. |
 | §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Complex rules support signal and escalation throws. Arbitrary implicit event input mappings are rejected. |
-| §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Parallel instantiating gateways track outstanding members. Arbitrary cyclic synchronization remains unverified. |
+| §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Parallel instantiating gateways track outstanding members. See the rule checks below. Arbitrary cyclic synchronization remains unverified. |
 | §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions. Top-level groups accept a trigger index. The host owns correlation, storage and delivery. Mixed conditional starts require external facts. Conditional starts use caller-supplied variables. |
 | §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. Assignments support object paths, not arbitrary XPath updates. Built-in types and registered global elements cover a subset of XSD. |
 | §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
+
+## Checks by execution rule
+
+O, W and Z refer to the suites above. H denotes the persisted model checks in
+Workflow `spec/models/bpmn_conformance_spec.rb`. A check verifies the stated
+case. It does not imply support for every combination in a clause.
+
+| Clause | Rule and observable result | Evidence | Limit |
+| --- | --- | --- | --- |
+| §13.4.1 | One token per edge at an AND join. Excess arrivals survive a restore. | O excess arrivals, Z `and_finish_AB` | No fairness guarantee between independent branches |
+| §13.4.2 | A failed conditional route can retry without completing the preceding job again. | W route repair, Z `exclusive_incident_retry` | Incident repair is host policy |
+| §13.4.3 | An OR join waits while a live sibling can still exit a cycle to an unmarked input. | O loop exit after restore, H and Z `inclusive_loop` | More cyclic graphs and combinations of joins need evidence |
+| §13.4.4 | Only the winner continues and withdraws the other catches in its activation. | Z `race_signal`, `race_timer` and `race_message` | Broker comparison covers exclusive races |
+| §13.4.5 | Activation counts include all queued tokens per edge. A single round consumes at most one per edge, remembers marked edges and resets before reevaluating surplus. | O duplicate inputs across restore, H `complex_repeated_tokens` | Z verifies broker rejection of this construct |
 
 ## Start groups
 

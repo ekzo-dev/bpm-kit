@@ -13,40 +13,25 @@ module BPM::BPMN
       leave(execution)
     end
 
-    #
-    # Algorithm from https://researcher.watson.ibm.com/researcher/files/zurich-hvo/bpm2010-1.pdf
-    #
+    # §13.4.3. A token upstream of an unmarked edge blocks the join
+    # only if it cannot also reach a marked edge without crossing us.
     def is_enabled?(execution)
-      filled = []
-      empty = []
+      filled, empty = incoming.partition { |edge| execution.tokens_in.include?(edge.id) }
+      return true if empty.empty?
 
-      incoming.each { |flow| execution.tokens_in.include?(flow.id) ? filled.push(flow) : empty.push(flow) }
+      blocking = upstream(empty) - upstream(filled)
+      execution.parent.tokens.none? { |id| blocking.include?(id) }
+    end
 
-      # Filled slots don't need to be searched for tokens
-      index = 0
-      while (index < filled.length)
-        current_flow = filled[index]
-        current_flow.source.incoming.each do |incoming_flow|
-          filled.push(incoming_flow) unless filled.include?(incoming_flow) || incoming_flow.target == self
-        end
-        index = index + 1
+    private
+
+    def upstream(edges)
+      seen = Set.new
+      while (edge = edges.pop)
+        next unless seen.add?(edge.id)
+        edges.concat(edge.source.incoming) unless edge.source.equal?(self)
       end
-
-      # Empty slots need to be searched for tokens
-      index = 0
-      while (index < empty.length)
-        current_flow = empty[index]
-        current_flow.source.incoming.each do |incoming_flow|
-          empty.push(incoming_flow) unless filled.include?(incoming_flow) || empty.include?(incoming_flow) || incoming_flow.target == self
-        end
-        index = index + 1
-      end
-
-      empty_ids = empty.map { |g| g.id }
-
-      # If there are empty slots with tokens we need to wait
-      return false if (empty_ids & execution.parent.tokens).length > 0
-      return true
+      seen
     end
   end
 
@@ -96,12 +81,23 @@ module BPM::BPMN
     def synchronizing? = true
 
     def is_enabled?(execution)
+      # Each visit holds at most one token per incoming edge. Only the
+      # oldest visit may advance. It sees every queued token when testing
+      # activation but consumes exactly one per marked edge (§13.4.5).
+      visits = execution.parent.children
+      first = visits.index { |node| node.step.equal?(self) && !node.ended? }
+      return false unless first && visits[first].equal?(execution)
       return super if execution.resetting
-      return true unless activation_condition
-      counts = incoming.to_h { |edge| [edge.id, execution.tokens_in.count(edge.id)] }
+
+      counts = incoming.to_h { |edge| [edge.id, 0] }
+      first.upto(visits.length - 1) do |index|
+        visit = visits[index]
+        next unless visit.step.equal?(self) && !visit.ended?
+        visit.tokens_in.each { |id| counts[id] += 1 }
+      end
       execution.local_variables.merge!(counts)
       execution.local_variables["activationCount"] = counts.values.sum
-      execution.evaluate_condition(activation_condition)
+      !activation_condition || execution.evaluate_condition(activation_condition)
     end
 
     def leave(execution)

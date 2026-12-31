@@ -158,11 +158,13 @@ module BPM::BPMN
       # tokens on distinct visits so a join consumes at most one per edge.
       if sequence_flow && step.is_a?(Gateway) && step.synchronizing?
         join = children.find do |child|
-          child.step.equal?(step) && child.wait_reason == "join" && !child.tokens_in.include?(sequence_flow.id)
+          child.step.equal?(step) && (child.wait_reason == "join" ||
+            (step.is_a?(ComplexGateway) && child.wait_reason == "no_matching_sequence_flow")) &&
+            !child.tokens_in.include?(sequence_flow.id)
         end
         if join
           join.tokens_in << sequence_flow.id
-          join.continue
+          join.continue if join.wait_reason == "join"
           return join
         end
       end
