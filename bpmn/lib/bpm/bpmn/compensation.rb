@@ -11,7 +11,15 @@ module BPM::BPMN
   class CancelEventDefinition < EventDefinition
     def execute(execution)
       return unless execution.step.is_throwing?
-      execution.parent.children.each { |child| child.terminate unless child == execution || child.ended? }
+      transaction = execution.parent
+      transaction.children.each { |child| child.terminate unless child == execution || child.ended? }
+      # The cancel boundary belongs to the loop body. Stop sibling work
+      # immediately, including iterations that have not yet started.
+      if transaction.multi_instance_instance
+        transaction.parent.children.each do |sibling|
+          sibling.terminate unless sibling == transaction || sibling.ended?
+        end
+      end
       execution.compensate(nil, cancel: true)
     end
   end
@@ -65,18 +73,22 @@ module BPM::BPMN
     # subprocess owns recovery inside its own scope.
     def compensate_error(boundary, code, payload)
       scopes = []
+      unwind_from = 0
       cursor = self
       while (scope = cursor.parent) && scope != boundary&.parent
         scopes << [scope, cursor] if scope.step.is_a?(Process)
+        # §10.3.5. An error escaping a transaction is a hazard. Only a
+        # Cancel rolls it back. Enclosing ordinary scopes still use §13.5.5.
+        unwind_from = scopes.size if scope.step.is_a?(Transaction)
         cursor = scope
       end
-      return false unless scopes.any? { |scope, _| scope.compensation_stack&.any? }
+      return false unless scopes.drop(unwind_from).any? { |scope, _| scope.compensation_stack&.any? }
 
       @error_recovery = { "code" => code, "payload" => payload, "target" => boundary&.id }
       @status = "failing"
-      @compensation_queue = scopes.flat_map do |scope, path|
+      @compensation_queue = scopes.each_with_index.flat_map do |(scope, path), index|
         scope.children.each { |child| child.terminate unless child == path || child.ended? }
-        work = Array(scope.compensation_stack).reverse
+        work = index < unwind_from ? [] : Array(scope.compensation_stack).reverse
         scope.compensation_stack = nil
         work
       end
@@ -128,8 +140,9 @@ module BPM::BPMN
           cursor.uncaught_error_code = recovery.fetch("code")
           cursor.terminate
         elsif cancel_transaction
-          boundary = parent.parent.children.find do |child|
-            child.attached_to_id == parent.id && child.waiting? && child.trigger_definition.is_a?(CancelEventDefinition)
+          host = parent.multi_instance_instance ? parent.parent : parent
+          boundary = host.parent.children.find do |child|
+            child.attached_to_id == host.id && child.waiting? && child.trigger_definition.is_a?(CancelEventDefinition)
           end
           raise ExecutionError, "Transaction has no active cancel boundary" unless boundary
           boundary.signal

@@ -309,6 +309,11 @@ module BPM::BPMN
           definition.signal = definitions.signal_by_id(definition.signal_ref)
           event.invalid!("Unknown signal #{definition.signal_ref.inspect}") unless definition.signal
         when ErrorEventDefinition
+          if event.is_a?(BoundaryEvent) && !event.cancel_activity
+            event.invalid!("An error boundary must interrupt its activity")
+          elsif event.is_a?(StartEvent) && !(triggered_by_event && event.interrupting)
+            event.invalid!("An error start requires an interrupting event subprocess")
+          end
           definition.resolve_error!(definitions, event, executable: executable)
         when EscalationEventDefinition
           definition.resolve_escalation!(definitions, event, executable: executable)
