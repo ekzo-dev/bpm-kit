@@ -137,12 +137,46 @@ module BPM::BPMN
       assert_equal({"price" => "2", "published" => 7, "final" => "ok"}, root.variables)
     end
 
+    it "recomputes local transformations from the parent and uses all marked inputs to an output" do
+      xml = model.sub('<dataObject id="price"/>', '<dataObject id="price" itemSubjectRef="number"/>')
+        .sub("<targetRef>quote</targetRef>", "<targetRef>quote</targetRef><transformation>price * 2</transformation>")
+        .sub("<sourceRef>partial</sourceRef><targetRef>published</targetRef>", <<~XML)
+          <sourceRef>partial</sourceRef><sourceRef>summary</sourceRef><targetRef>published</targetRef>
+          <transformation>partial + summary</transformation>
+        XML
+      xml = xml.sub("</outputSet>", "<whileExecutingOutputRefs>summary</whileExecutingOutputRefs></outputSet>")
+      engine.validate(xml)
+      root = engine.start(xml, variables: {price: "2"})
+      assert_equal 4, root.child_by_step_id("batch").scope_variables["quote"]
+      root.child_by_step_id("change").signal("price" => "6")
+      root = engine.restore(xml, execution_state: root.serialize)
+      batch = root.child_by_step_id("batch")
+      assert_equal 12, batch.scope_variables["quote"]
+      batch.child_by_step_id("calculate").signal("partial" => "8", "summary" => 3)
+      assert_equal 11, root.variables["published"]
+      batch.child_by_step_id("verify").signal("summary" => 4)
+      assert_equal 12, root.variables["published"]
+      assert root.completed?
+    end
+
+    it "keeps a multi-source transformation private until all sources allow early publication" do
+      xml = model.sub("<sourceRef>partial</sourceRef><targetRef>published</targetRef>", <<~XML)
+        <sourceRef>partial</sourceRef><sourceRef>summary</sourceRef><targetRef>published</targetRef>
+        <transformation>partial * summary</transformation>
+      XML
+      root = engine.start(xml, variables: {price: "2"})
+      batch = root.child_by_step_id("batch")
+      batch.child_by_step_id("calculate").signal("partial" => "8", "summary" => 3)
+      refute root.variables.key?("published")
+      batch.child_by_step_id("verify").signal
+      assert_equal 24, root.variables["published"]
+    end
+
     it "rejects cross-set references, invalid live mappings and worker streams" do
       invalid = [
         model.sub("<dataInputRefs>quote</dataInputRefs>", ""),
         model.sub("<dataOutputRefs>partial</dataOutputRefs>", ""),
         model.sub("<whileExecutingOutputRefs>partial", "<whileExecutingOutputRefs>quote"),
-        model.sub("<targetRef>published</targetRef>", "<targetRef>published</targetRef><transformation>1</transformation>"),
         model.sub('<subProcess id="batch">', '<serviceTask id="batch">').sub("</subProcess>", "</serviceTask>")
       ]
       invalid.each do |xml|

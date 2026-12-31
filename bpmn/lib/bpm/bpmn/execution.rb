@@ -560,7 +560,7 @@ module BPM::BPMN
       return if !conditions? || ended?
       return self if wait_reason == "input_set" && (@ready_inputs = input_selection)
       if active_inputs?
-        local_variables.merge!(step.active_io.input_values(@selected_input_set, parent.scope_variables))
+        local_variables.merge!(step.active_io.input_values(self, @selected_input_set, parent.scope_variables))
       end
       if waiting? && trigger_definition.is_a?(ConditionalEventDefinition)
         ready = evaluate_condition(trigger_definition.expression)
@@ -677,7 +677,7 @@ module BPM::BPMN
       # then its result variables (closer/newer shadows). Only `variables`
       # propagates up on completion; `local_variables` stays local.
       # A child may start synchronously before the next condition scan.
-      active = step.active_io.input_values(@selected_input_set, base) if active_inputs? && !ended?
+      active = step.active_io.input_values(self, @selected_input_set, base) if active_inputs? && !ended?
       base.merge!(local_variables)
       base.merge!(active) if active
       base.merge!(variables)
@@ -1033,8 +1033,8 @@ module BPM::BPMN
 
       links = step.active_io.outputs.fetch(@selected_input_set)[name]
       links&.each do |link|
-        source = link.sources.first
-        link.target.write(self, source.convert(variables[name]).deep_dup)
+        next unless link.sources.all? { |item| variables.key?(item.variable_name) }
+        link.target.write(self, link.value(self))
       end
     end
     protected :receive_output

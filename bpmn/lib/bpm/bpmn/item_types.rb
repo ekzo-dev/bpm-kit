@@ -14,12 +14,12 @@ module BPM::BPMN
       "long" => (-2**63...2**63), "unsignedInt" => (0...2**32), "unsignedLong" => (0...2**64),
       "unsignedShort" => (0...65536), "unsignedByte" => (0...256)
     }.freeze
-    SCALAR = %w[anyType string normalizedString token boolean decimal double float].freeze
+    SCALAR = %w[anyType anySimpleType string normalizedString token boolean decimal double float].freeze
 
     # Validate XML lexical spaces using a fixed, local schema. Values stay
     # strings across the JSON checkpoint, including offsets and binary text.
     LEXICAL = %w[date time dateTime duration gYear gYearMonth gMonth gMonthDay gDay
-      anyURI language Name NCName NMTOKEN NMTOKENS hexBinary base64Binary].freeze
+      anyURI language Name NCName ID IDREF IDREFS NMTOKEN NMTOKENS hexBinary base64Binary].freeze
     LEXICAL_SCHEMA = Nokogiri::XML::Schema(<<~XML)
       <xs:schema xmlns:xs="#{XSD}">
         #{LEXICAL.map { |name| %(<xs:element name="#{name}" type="xs:#{name}"/>) }.join}
@@ -28,43 +28,8 @@ module BPM::BPMN
 
     attr_accessor :schema
 
-    def self.schema(source, uri)
-      document = XML::Document.parse(source)
-      root = document.root
-      unless root.namespace&.href == XSD && root.name == "schema" && root["targetNamespace"] == uri
-        raise InvalidDefinitionError, "Schema namespace mismatch"
-      end
-      if document.at_xpath("//xs:include|//xs:import|//xs:redefine|//xs:override", "xs" => XSD)
-        raise InvalidDefinitionError, "Nested XSD imports are not allowed"
-      end
-      original = Nokogiri::XML::Schema(document.to_xml)
-      return original unless block_given?
-
-      # libxml validates documents against global elements. Generate local
-      # validators for otherwise unbound named types in a private schema,
-      # keeping the registry's original schema and its declarations intact.
-      shapes = root.xpath("./xs:element", "xs" => XSD).to_h { |node| [node["name"], :element] }
-      types = root.xpath("./xs:complexType|./xs:simpleType", "xs" => XSD)
-        .reject { |node| shapes.key?(node["name"]) }
-      validators = original
-      if types.any?
-        copy = document.dup(1)
-        types.each do |node|
-          name = node["name"]
-          shapes[name] = node.name == "complexType" ? :complex : :simple
-          declaration = copy.create_element("element")
-          copy.root.add_child(declaration)
-          declaration.namespace = copy.root.namespace
-          declaration.add_namespace_definition("bpmType", uri)
-          declaration["name"] = name
-          declaration["type"] = "bpmType:#{name}"
-        end
-        validators = Nokogiri::XML::Schema(copy.to_xml)
-      end
-      yield shapes, validators
-      original
-    rescue Nokogiri::XML::SyntaxError => error
-      raise InvalidDefinitionError, error.message
+    def self.schema(source, uri, imports: {}, &block)
+      XML::SchemaSet.new(imports).compile(source, uri, &block)
     end
 
     def bind_schema(original, shapes, validators)
@@ -115,6 +80,9 @@ module BPM::BPMN
         doc.root.content = raw
         raise ArgumentError unless LEXICAL_SCHEMA.valid?(doc)
         raw
+      when "anySimpleType"
+        raise ArgumentError if value.is_a?(Array) || value.is_a?(Hash)
+        value
       when "string", "normalizedString", "token"
         raise ArgumentError if value.is_a?(Array) || value.is_a?(Hash)
         return value.to_s if name == "string"

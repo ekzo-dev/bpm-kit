@@ -625,7 +625,7 @@ module BPM::BPMN
       assert_raises(ExecutionError) { engine.start(xml, variables: {amount: "128"}) }
     end
 
-    it "uses registered XML schemas and refuses nested locations" do
+    it "uses registered XML schemas and refuses unregistered locations" do
       schema = <<~XML
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:order">
           <xs:element name="quantity" type="xs:positiveInteger"/>

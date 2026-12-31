@@ -258,6 +258,90 @@ module BPM::BPMN
       assert_raises(InvalidDefinitionError) { profile.validate(paired_io.sub("one</inputSetRefs>", "work</inputSetRefs>")) }
     end
 
+    def linked_orders
+      {
+        "urn:orders" => <<~XML,
+          <xs:schema xmlns:xs="#{ItemDefinition::XSD}" targetNamespace="urn:orders">
+            <xs:include schemaLocation="orders.xsd"/>
+          </xs:schema>
+        XML
+        "orders.xsd" => <<~XML,
+          <xs:schema xmlns:xs="#{ItemDefinition::XSD}" xmlns:c="urn:common">
+            <xs:import namespace="urn:common" schemaLocation="https://invalid.example/download"/>
+            <xs:complexType name="OrderType">
+              <xs:sequence><xs:element name="line" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:sequence><xs:element name="price" type="c:Amount"/></xs:sequence>
+                  <xs:attribute name="sku" type="xs:string"/>
+                </xs:complexType>
+              </xs:element></xs:sequence>
+            </xs:complexType>
+          </xs:schema>
+        XML
+        "urn:common" => <<~XML
+          <xs:schema xmlns:xs="#{ItemDefinition::XSD}" targetNamespace="urn:common">
+            <xs:simpleType name="Amount"><xs:restriction base="xs:positiveInteger">
+              <xs:maxInclusive value="20"/>
+            </xs:restriction></xs:simpleType>
+          </xs:schema>
+        XML
+      }
+    end
+
+    def linked_profile(schemas = linked_orders)
+      Engine.new do |config|
+        config.language BPM::XPath, default: true
+        schemas.each { |key, xml| config.import(key, xml) }
+      end
+    end
+
+    def update_line
+      typed_order(<<~XML)
+        <dataObject id="order" itemSubjectRef="type"/>
+        <task id="change">
+          <ioSpecification><dataOutput id="cost"/><inputSet/><outputSet/></ioSpecification>
+          <dataOutputAssociation><sourceRef>cost</sourceRef><targetRef>order</targetRef>
+            <assignment><from xsi:type="tFormalExpression">$cost</from>
+              <to>$order/line[@sku=$selected]/price/text()</to></assignment>
+            <assignment><from xsi:type="tFormalExpression">'processed'</from>
+              <to>getDataObject('order')/line[last()]/@sku</to></assignment>
+          </dataOutputAssociation>
+        </task>
+      XML
+    end
+
+    it "resolves registered imports and chameleon includes, then writes one XML node selected by a predicate" do
+      host = linked_profile
+      xml = update_line
+      host.validate(xml)
+      input = '<record><line sku="first"><price>2</price></line><line sku="B"><price>4</price></line></record>'
+      start = ->(key) { host.start(xml, variables: { order: input, selected: key }) }
+      root = host.restore(xml, execution_state: start.call("B").serialize)
+      root.children.first.signal("cost" => 9)
+      result = XML::Document.parse(root.variables["order"])
+      assert_equal %w[2 9], result.xpath("//price").map(&:content)
+      assert_equal %w[first processed], result.xpath("//@sku").map(&:content)
+      assert_raises(ExecutionError) { start.call("first").children.first.signal("cost" => 21) }
+      assert_raises(ExecutionError) { start.call("' or true() or '").children.first.signal("cost" => 7) }
+      ambiguous = host.start(xml.sub("[@sku=$selected]", ""), variables: {order: input})
+      assert_raises(ExecutionError) { ambiguous.children.first.signal("cost" => 7) }
+      assert_raises(InvalidDefinitionError) { host.validate(xml.sub("$order/", "$other/")) }
+    end
+
+    it "refuses unbound or mismatched schema dependencies before compiling any model" do
+      sources = linked_orders
+      variations = [
+        sources.except("urn:common"), sources.except("orders.xsd"),
+        sources.merge("urn:common" => sources["urn:common"].sub("urn:common", "urn:other")),
+        sources.merge("orders.xsd" => sources["orders.xsd"].sub("<xs:schema", '<xs:schema xml:base="file:///"')),
+        sources.merge("orders.xsd" => "<!DOCTYPE schema>" + sources["orders.xsd"]),
+        sources.merge("orders.xsd" => sources["orders.xsd"].sub("<xs:import", '<xs:redefine schemaLocation="a"/><xs:import'))
+      ]
+      variations.each do |schemas|
+        assert_raises(InvalidDefinitionError) { linked_profile(schemas).compile(update_line) }
+      end
+    end
+
     def order_types
       <<~XSD
         <xs:schema xmlns:xs="#{ItemDefinition::XSD}" targetNamespace="urn:orders"
@@ -373,7 +457,8 @@ module BPM::BPMN
       { "duration" => ["P1DT2H", "P1H"], "date" => ["2024-02-29", "2024-02-29+19:00"],
         "hexBinary" => ["AB10", "0Q"], "base64Binary" => ["YQ==", "!invalid"],
         "gMonthDay" => ["--02-29", "--02-31"], "NCName" => ["key_1", "key:1"],
-        "language" => ["en-GB", "en_GB"] }.each do |type, (good, bad)|
+        "ID" => ["key_1", "key:1"], "IDREF" => ["code", "one two"],
+        "IDREFS" => ["a b", "a 3"], "language" => ["en-GB", "en_GB"] }.each do |type, (good, bad)|
         xml = model(<<~XML, %(<itemDefinition id="type" structureRef="xs:#{type}"/>))
           <dataObject id="source" itemSubjectRef="type"/>
           <task id="work"><ioSpecification><dataInput id="item"/><inputSet/><outputSet/></ioSpecification>

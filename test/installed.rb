@@ -63,6 +63,9 @@ checks = {
   RUBY
   "bpm-bpmn" => <<~'RUBY',
     require "bpm/bpmn"
+    abort unless BPM::BPMN::ItemDefinition.schema(<<~XSD, "urn:test")
+      <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:test"/>
+    XSD
     require_relative "examples/lookup"
     engine = BPM::BPMN::Engine.build { |config| config.language(Lookup::URI, Lookup) }
     model = engine.compile(File.read("examples/review.bpmn"))

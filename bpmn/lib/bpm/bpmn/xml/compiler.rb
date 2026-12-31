@@ -188,7 +188,7 @@ module BPM::BPMN
         end
         return read_ports(source, uri) if node["importType"] == WSDL
         if node["importType"] == ItemDefinition::XSD
-          @definitions.schemas[uri] = ItemDefinition.schema(source, uri) do |shapes, validators|
+          @definitions.schemas[uri] = ItemDefinition.schema(source, uri, imports: @engine.registry.imports) do |shapes, validators|
             @schema_types[uri] = [shapes, validators]
           end
           return

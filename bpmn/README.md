@@ -1,7 +1,7 @@
 # bpm-bpmn
 
 Ruby 3.3+ BPMN compiler and in-memory process execution. The core requires Nokogiri,
-Active Support and Fugit. It loads no Rails application, expression interpreter or vendor profile.
+Active Support, Fugit and [ruby-xsd](https://github.com/ekzo-dev/ruby-xsd). It loads no Rails application, expression interpreter or vendor profile.
 
 ```ruby
 require "bpm/bpmn"
@@ -59,9 +59,30 @@ several result sets remain possible, only an output marked in all of them
 is eligible. A later interruption leaves published data in place and
 discards unpublished results.
 
-This profile accepts direct local copies in embedded scopes. It rejects
-external worker streams, external stores and expressions on those active
-associations. Other associations retain their ordinary completion timing.
+Local associations support copies, transformations and ordered assignments.
+A multi-source output can publish early when every source is available and
+allowed in every eligible set. Worker streams and external stores require
+host support.
+
+## XML Schema and XPath
+
+Register the root and imported schemas by target namespace. Register included
+documents by the exact `schemaLocation` key, including any path components.
+
+```ruby
+engine = BPM::BPMN::Engine.new do |config|
+  config.import "urn:orders", orders_xml
+  config.import "urn:common", common_xml
+  config.import "lines.xsd", lines_xml
+end
+```
+
+The registry supplies all schema text. File and network hints in documents
+are never fetched. The compiler builds validators once per compilation.
+An XML assignment can use a predicate such as
+`$order/line[@sku=$selected]/price/text()`. Scalar values are bound as
+XPath variables. Exactly one writable node must match, and the final
+document must satisfy its registered schema.
 
 ## Sources
 

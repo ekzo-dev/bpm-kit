@@ -12,4 +12,5 @@ Gem::Specification.new do |spec|
   spec.add_dependency "activesupport", ">= 7.2"
   spec.add_dependency "nokogiri", "~> 1.18"
   spec.add_dependency "fugit", "~> 1.11"
+  spec.add_dependency "xsd", "~> 2.9", ">= 2.9.4"
 end
