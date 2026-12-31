@@ -5,6 +5,56 @@ module BPM::BPMN
     def available?(values) = required.all? { |item| values.key?(item.variable_name) }
   end
 
+  # Tables 10.61–62. An embedded scope can read the enclosing variables
+  # and publish intermediate writes without an external worker protocol.
+  class ActiveIO
+    attr_reader :inputs, :outputs
+
+    def initialize(step, members)
+      @inputs, @outputs = [], []
+      output_links = {}
+      step.io_sets.fetch("outputSet").each do |group|
+        members.fetch(group, []).each do |item|
+          links = step.output_associations.select { |link| link.sources.include?(item) }
+          item.invalid!("Missing active output association") if links.empty?
+          output_links[item] = links.map { |link| direct!(link) }
+        end
+      end
+      step.io_sets.fetch("inputSet").each_with_index do |group, index|
+        @inputs << members.fetch(group, []).map do |item|
+          associations = step.input_associations.select { |link| link.target == item }
+          item.invalid!("Multiple active input bindings") if associations.length > 1
+          source = associations.empty? ? item : direct!(associations.first).sources.first
+          [source, item]
+        end
+        choices = step.io_rules ? step.io_rules.fetch(index) : step.io_sets.fetch("outputSet")
+        # A value specific to one alternative must wait for final selection.
+        shared = choices.map { |set| members.fetch(set, []) }.reduce(:&) || []
+        @outputs << shared.to_h { |item| [item.variable_name, output_links.fetch(item)] }
+      end
+    end
+
+    def input_values(index, visible)
+      inputs.fetch(index).each_with_object({}) do |(source, item), values|
+        next unless visible.key?(source.variable_name)
+        value = visible[source.variable_name]
+        value = source.target.convert(value) if source.target
+        value = source.convert(value) unless source.equal?(item)
+        values[item.variable_name] = item.convert(value).deep_dup
+      end
+    end
+
+    private
+
+    def direct!(link)
+      if !link.direct_copy? ||
+          [link.sources.first, link.target].any? { |item| (item.target || item).kind == "dataStore" }
+        link.invalid!("Active I/O requires a direct local association")
+      end
+      link
+    end
+  end
+
   class DataItem < Element
     attr_accessor :kind, :reference, :target, :collection, :item_subject_ref, :item_type
 
@@ -153,6 +203,10 @@ module BPM::BPMN
 
   class DataAssociation < Element
     attr_accessor :sources, :target, :transformation, :assignments
+
+    # Validation checks the source without retaining a compiled program.
+    # An explicitly assigned nil still means a transformation was declared.
+    def direct_copy? = sources.one? && !defined?(@transformation) && !assignments
 
     def bind_target(item)
       assignments&.each { |_, path| path.validate_target!(item, self) }

@@ -384,6 +384,13 @@ module BPM::BPMN
   end
 
   class SubProcess < Process
+    def add_data_item(item)
+      (@output_names ||= Set.new) << item.variable_name if item.kind == "dataOutput"
+      super
+    end
+
+    def owns_output?(name) = @output_names&.include?(name)
+
     def propagate_unmapped_variables?
       !multi_instance? || super
     end

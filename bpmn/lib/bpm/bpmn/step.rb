@@ -28,6 +28,13 @@ module BPM::BPMN
       @io_sets.fetch(type) << refs
     end
 
+    def add_active_items(set, items)
+      @active_items ||= {}.compare_by_identity
+      @active_items[set] = items
+    end
+
+    attr_reader :active_io
+
     def initialize(**attributes)
       super
       @incoming, @outgoing, @attachments = [], [], []
@@ -60,6 +67,8 @@ module BPM::BPMN
         mapping.sources.map! { |ref| resolve_item(ref, "dataOutput") }
         mapping.bind_target(scope.resolve_item(mapping.target))
       end
+      @active_io = ActiveIO.new(self, @active_items) if @active_items
+      @active_items = nil if @active_items
       multi_instance&.resolve_collection(scope)
     end
 

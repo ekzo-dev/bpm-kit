@@ -27,7 +27,8 @@ module BPM::BPMN
             expected = child.name == "inputSet" ? "dataInput" : "dataOutput"
             optional = child.name == "inputSet" ? "optionalInputRefs" : "optionalOutputRefs"
             counterpart = child.name == "inputSet" ? "outputSetRefs" : "inputSetRefs"
-            members, extras, refs = [], [], []
+            active = child.name == "inputSet" ? "whileExecutingInputRefs" : "whileExecutingOutputRefs"
+            members, extras, refs, during = [], [], [], []
             child.element_children.each do |ref|
               standard!(ref, owner)
               if ref.name == counterpart
@@ -35,13 +36,22 @@ module BPM::BPMN
                 refs << ref.content.strip
                 next
               end
-              unsupported!(ref, owner) unless ["#{expected}Refs", optional].include?(ref.name)
+              unsupported!(ref, owner) unless ["#{expected}Refs", optional, active].include?(ref.name)
               leaf!(ref, owner)
               item = owner.resolve_item(ref.content.strip, expected)
-              (ref.name == optional ? extras : members) << item
+              case ref.name
+              when active
+                unsupported!(ref, owner) unless owner.is_a?(SubProcess)
+                during << item
+              when optional then extras << item
+              else members << item
+              end
             end
             groups.fetch(child.name) << [group.id, refs]
-            owner.add_io_set(child.name, IOSet.new(members | extras, members - extras))
+            group.invalid!("#{active} must be a member of its set") if (during - members).any?
+            set = IOSet.new(members | extras, members - extras)
+            owner.add_io_set(child.name, set)
+            owner.add_active_items(set, during.uniq) if during.any?
           else unsupported!(child, owner)
           end
         end

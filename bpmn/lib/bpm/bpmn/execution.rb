@@ -65,7 +65,7 @@ module BPM::BPMN
         execution.children = child_attributes.map do |ca|
           Execution.from_json(ca, context: context).tap { |child| child.parent = execution }
         end if child_attributes
-        execution.track_conditions if execution.wait_reason == "input_set" ||
+        execution.track_conditions if execution.active_inputs? || execution.wait_reason == "input_set" ||
           (execution.waiting? && execution.trigger_definition.is_a?(ConditionalEventDefinition))
         execution.track_conditions if execution.children.any?(&:conditions?)
         execution.track_inclusive_join if execution.children.any? { |c| c.wait_reason == "join" && c.step.is_a?(InclusiveGateway) }
@@ -498,6 +498,8 @@ module BPM::BPMN
 
     # Evaluate conditions at a stable point after a variable write. Re-arm
     # non-interrupting conditions on the next false-to-true transition.
+    def active_inputs? = step.active_io && @selected_input_set && !step.active_io.inputs.fetch(@selected_input_set).empty?
+
     def conditions? = @conditions
 
     def track_conditions
@@ -529,6 +531,9 @@ module BPM::BPMN
     def ready_condition
       return if !conditions? || ended?
       return self if wait_reason == "input_set" && (@ready_inputs = input_selection)
+      if active_inputs?
+        local_variables.merge!(step.active_io.input_values(@selected_input_set, parent.scope_variables))
+      end
       if waiting? && trigger_definition.is_a?(ConditionalEventDefinition)
         ready = evaluate_condition(trigger_definition.expression)
         return self if ready && !condition
@@ -618,7 +623,7 @@ module BPM::BPMN
     end
 
     def write_output(name, value)
-      parent_variables_for(name)[name] = value
+      assign_parent_variable(name, value)
     end
 
     def evaluate_condition(condition)
@@ -643,7 +648,11 @@ module BPM::BPMN
       # Visible to expressions: ancestors, then this scope's input-mapped locals,
       # then its result variables (closer/newer shadows). Only `variables`
       # propagates up on completion; `local_variables` stays local.
-      base.merge!(local_variables).merge!(variables)
+      # A child may start synchronously before the next condition scan.
+      active = step.active_io.input_values(@selected_input_set, base) if active_inputs? && !ended?
+      base.merge!(local_variables)
+      base.merge!(active) if active
+      base.merge!(variables)
     end
 
     # A dynamic call target belongs to this execution. The engine and the
@@ -891,7 +900,7 @@ module BPM::BPMN
           end
         end
         next unless (group.required - available).empty?
-        @selected_input_set = index if step.io_rules
+        @selected_input_set = index if step.io_rules || step.active_io
         return available.to_h do |item|
           key = item.variable_name
           value = local_variables.fetch(key) do
@@ -905,11 +914,12 @@ module BPM::BPMN
     end
 
     def map_input_variables
-      if step.io_rules || step.io_sets["inputSet"].any? { |group| group.items.any? }
+      if step.active_io || step.io_rules || step.io_sets["inputSet"].any? { |group| group.items.any? }
         selected = @ready_inputs || input_selection
         @ready_inputs = nil
         return false unless selected
         local_variables.merge!(selected)
+        track_conditions if active_inputs?
       else
         step.input_associations.each do |association|
           local_variables[association.target.variable_name] = association.value(self)
@@ -932,13 +942,14 @@ module BPM::BPMN
       # already evaluated their mappings once each.
       if multi_instance_body?
         collection = step.multi_instance.output_collection
-        parent_variables_for(collection)[collection] = variables[collection] if collection.present? && completed?
+        write_output(collection, variables[collection]) if collection.present? && completed?
         return
       end
 
       if step.nil? || step.propagate_unmapped_variables?
         variables.each_pair do |name, value|
-          parent_variables_for(name)[name] = value unless local_variable?(name)
+          next if step.is_a?(SubProcess) && step.owns_output?(name)
+          write_output(name, value) unless local_variable?(name)
         end
       end
 
@@ -954,8 +965,11 @@ module BPM::BPMN
       return unless mapped.is_a?(Hash)
 
       mapped.each_pair do |name, value|
-        target = multi_instance_instance && local_variable?(name) ? variables : parent_variables_for(name)
-        target.deep_merge!(name => value)
+        if multi_instance_instance && local_variable?(name)
+          variables.deep_merge!(name => value)
+        else
+          assign_parent_variable(name, value, merge: true)
+        end
       end
     end
 
@@ -965,16 +979,36 @@ module BPM::BPMN
 
     # A child writes through embedded subprocesses until a scope owns the name.
     # An iteration exports directly to the scope enclosing the loop.
-    def parent_variables_for(name)
+    def assign_parent_variable(name, value, merge: false)
       scope = multi_instance_instance ? parent.parent : parent
       while scope.step.is_a?(SubProcess) && scope.parent
-        return scope.variables if scope.variables.key?(name) || scope.iteration_variable?(name)
-        return scope.local_variables if scope.local_variables.key?(name)
-
+        if scope.step.owns_output?(name) && !scope.multi_instance_body?
+          return scope.receive_output(name, value, merge)
+        end
+        break if scope.variables.key?(name) || scope.iteration_variable?(name)
+        if scope.local_variables.key?(name)
+          destination = scope.local_variables
+          break
+        end
         scope = scope.parent
       end
-      scope.variables
+      destination ||= scope.variables
+      merge ? destination.deep_merge!(name => value) : destination[name] = value
     end
+
+    # Store every declared output in its owning scope. Only an explicit
+    # whileExecutingOutputRefs member may publish before completion.
+    def receive_output(name, value, merge)
+      merge ? variables.deep_merge!(name => value) : variables[name] = value
+      return unless step.active_io && @selected_input_set
+
+      links = step.active_io.outputs.fetch(@selected_input_set)[name]
+      links&.each do |link|
+        source = link.sources.first
+        link.target.write(self, source.convert(variables[name]).deep_dup)
+      end
+    end
+    protected :receive_output
 
     def result_to_variables(result)
       if step.respond_to?(:result_variable) && step.result_variable

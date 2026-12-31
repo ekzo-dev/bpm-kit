@@ -49,6 +49,20 @@ alternatives. A reference can appear at either end of a pair. When both
 ends specify rules they must agree. Checkpoints for paired tasks retain the
 selected input index so a later repair cannot change the active rule.
 
+## Data during an embedded subprocess
+
+A member listed in `whileExecutingInputRefs` reads current values from the
+enclosing scope. Required inputs still gate the initial start. An optional
+input can arrive later. A member of `whileExecutingOutputRefs` publishes
+local changes through its output associations while work continues. When
+several result sets remain possible, only an output marked in all of them
+is eligible. A later interruption leaves published data in place and
+discards unpublished results.
+
+This profile accepts direct local copies in embedded scopes. It rejects
+external worker streams, external stores and expressions on those active
+associations. Other associations retain their ordinary completion timing.
+
 ## Sources
 
 The runtime and tests derive from the [workflow-kit BPMN gem](https://github.com/ekzobrain/workflow-kit/tree/e8d104fbf88f14981cfc2468a152e31d5b0783ce/bpmn).
