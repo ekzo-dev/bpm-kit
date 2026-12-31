@@ -46,22 +46,22 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | Rule | Engine | Workflow | Evidence or remaining work |
 | --- | --- | --- | --- |
 | §2.3.2 process and collaboration import | Explicit process type and definitional collaboration | One executable pool | MIWG reader, O explicit pool and invalid reference |
-| §8.4 service contracts | Registered WSDL ports, operation messages | Connector selected by registered implementation URI | O WSDL, W explicit operation and XPath |
-| §10.4 item definitions | XSD numerics, text, boolean, ISO temporal values and bound XML elements | Typed association boundaries | O overflow and XML payload checks |
+| §8.5 service contracts | Registered WSDL ports, operation messages | Connector selected by registered implementation URI | O WSDL, W explicit operation and XPath |
+| §8.4.10 item definitions | XSD numerics, text, boolean, calendar, duration, identifiers, binary text and registered XML elements | Typed association boundaries | O overflow and XML payloads, D lexical validation |
 | §13.2 correlated creation | Multiple parallel start barrier and parallel gateway branches | Durable group per definition and key | O restore, W deferred pair and concurrent delivery in `message_delivery_race_spec.rb` |
 | §9 conversations | Nested nodes, links and call mappings | Reuse an active instance for related starts | O call cycle, W conversation join and key reuse |
 | §9 directed messages | Resolved participant and node | Address retained through TTL buffering | W skip nonmatching envelope and deliver next |
 | §13.3.1 outgoing activity conditions | Tested | Recoverable incident | W retries without redispatch |
 | §13.3.2 startQuantity and completionQuantity | Tested on incoming and outgoing edges | Persisted token counts | O two arrivals and three outputs |
 | §13.3.2 required and optional I/O sets | Ordered presence check | Resume on data change or incident repair | O alternatives and explicit null, W missing input and output |
-| §10.4.2 associations and types | Partial | Host variables | O copy, transformation and assignment by field path |
+| §10.4.2 associations and types | Partial | Host variables | O copy, D multi-source transformation, ordered writes to fields and XML |
 | §13.3.7 multiple instances | All, One, None and conditional Complex | Signal dispatch through the host | O counters across restore, Z early completion and cancellation, R typed progress inputs |
 | §13.4 joins and event races | Partial | Persisted | O excess arrivals, Z AND/OR and three race outcomes |
 | §13.5 message, signal, condition and timer | Partial | Durable subscriptions | O and Z event subprocesses, repeated delivery and timers |
 | §13.5 error and compensation | Partial | Persisted work queue | O unwind on escaping error, async throw, compensation event subprocess per iteration, Z explicit undo |
 | §10.3.5 transaction | Compensation method | Local scope | O cancel after two activities. Store and Image require a recovery provider |
 | §10 human work and resources | Host assignments | Forms, no identity binding | O required resource parameter bindings. Claim and candidate APIs require host policy |
-| §8 languages and integration | Independent XPath 1.0 provider | Opt-in XPath alongside FEEL and B-FEEL | [XPath tests](../test/bpmn/xpath_test.rb). No BPMN XPath extension functions |
+| §§8.4.6, 10.4.3 expressions | Independent XPath 1.0 provider | Opt-in XPath alongside FEEL and B-FEEL | [XPath tests](../test/bpmn/xpath_test.rb), D literal accessors and scoped lookup, W resumed job |
 | §13.1 non-operational constructs | Selected extensions | Manual tasks pass through | Ad-hoc selection needs host interaction |
 
 ## Coverage by rule
@@ -74,26 +74,45 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Progress events support signal, escalation and message throws. Implicit inputs use the same supported data associations as tasks. |
 | §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Parallel instantiating gateways track outstanding members. See the rule checks below. Arbitrary cyclic synchronization remains unverified. |
 | §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions, plus escalation at boundaries and event subprocesses. Multiple throws support messages, signals and escalations. Top-level groups accept a trigger index. The host owns correlation, storage and delivery. Mixed conditional starts require external facts. Conditional starts use caller-supplied variables. |
-| §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. Assignments support object paths, not arbitrary XPath updates. Built-in types and registered global elements cover a subset of XSD. |
+| §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. Assignments can replace an item, update a field or indexed child, or replace text in a single existing XML element. General XPath updates remain unsupported. Built-in types and registered global elements cover a subset of XSD. |
 | §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
 
 ## Checks by execution rule
 
 O, W and Z refer to the suites above. R denotes [recovery and event tests](../test/bpmn/recovery_and_events_test.rb). H denotes the persisted model checks in
-Workflow `spec/models/bpmn_conformance_spec.rb`. A check verifies the stated
+Workflow `spec/models/bpmn_conformance_spec.rb`. D denotes [data binding tests](../test/bpmn/data_binding_test.rb). A check verifies the stated
 case. It does not imply support for every combination in a clause.
 
 | Clause | Rule and observable result | Evidence | Limit |
 | --- | --- | --- | --- |
+| §2.3.2, §8.2 | A reader preserves the original XML. A compiler resolves qualified references using registered documents. | MIWG corpus, O passive XML and imported message | The corpus measures interchange only |
+| §8.4.2, §9 | A directed message reaches the selected participant. Related starts can use the same correlation key. | O directed message, W conversation and buffered delivery, Z `participant_message_flow` | One executable pool per Workflow publication |
+| §8.5 | A trusted port and operation resolve to a registered implementation. | O WSDL, W explicit operation | No network discovery or implicit transport |
+| §10.3.5 | Cancellation waits for the compensation job before continuing through the cancel boundary. | O reverse order, W cancellation and nested transaction | Compensation method only |
+| §10.4.2 | A plain association copies the source. A transformation reads typed sources. Ordered assignments see preceding writes and retain siblings. | D ordered assignments and indexed updates, W resumed typed job | Child paths and positive positions only. No sparse array growth |
+| §10.4.2 | An XML write selects one element by namespace and the final value satisfies its registered schema. | D update and invalid total, O registered XSD | Global elements and selected built-in types only |
+| §10.4.3, Tables 10.65–67 | XPath reads declared objects, inputs, outputs and process, activity and event properties. A parent object needs an explicit owner. | D restored scopes, namespace aliases, missing names and quoted literals | Literal names in enclosing scopes. The engine also accepts element IDs |
+| §10.4.3, Table 10.68 | Process and activity state and live loop counters resolve on the current execution. | D restored process, completed activity and parallel early exit | Selected attributes only. No arbitrary instance inspection |
+| §13.1 | Manual work can pass through without scheduling a connector. | O reusable manual task | No human work tracking for manual tasks |
+| §13.2, §13.5.1 | Independent starts can run together. A parallel multiple start waits for all required members across restores. | O implicit starts and start barrier, W deferred pair | External correlation and expiry need host policy |
+| §13.3.1 | An outgoing flow with a failed condition can be retried after variable repair. | W connector called once | Host incident policy |
+| §13.3.2 | The activity consumes the required quantity and emits the configured number of tokens on each selected edge. Missing data can block a required set. | O quantities, alternative sets and null, W input and output repair | Presence and type checks cover the supported I/O subset |
+| §13.3.3 | A receive task can instantiate on a message. The host dispatches a send. | O receive and send, W pool routing, Z `message_receive` | Transport is host-owned |
+| §13.3.4 | Local errors bubble to a matching boundary and interruption cancels child work. | O escaping error, Z `call_error_specific`, `call_interrupted` | Remote version policy is outside the engine |
+| §13.3.5 | The host can select work in a sequential ad-hoc scope. | O sequential selection | Workflow selection API pending |
+| §13.3.6 | The loop counter survives restoration for pre-test and post-test loops. | O restored counter, H `standard_loop` | Z observes one iteration in this model, Workflow runs two |
+| §13.3.7 | A Complex rule reads the completing iteration and explicitly mapped event inputs. One emits the first completion once across restores. | O counter cases, R signal mapping and referenced message | External transports require host bindings |
+| §13.3.7 | An incomplete group registers no compensation. A fully completed group with a single attached handler invokes it once. | R sequential and parallel early completion, boundary compensation | A dedicated compensation event subprocess uses separate snapshots |
 | §13.4.1 | One token per edge at an AND join. Excess arrivals survive a restore. | O excess arrivals, Z `and_finish_AB` | No fairness guarantee between independent branches |
 | §13.4.2 | A failed conditional route can retry without completing the preceding job again. | W route repair, Z `exclusive_incident_retry` | Incident repair is host policy |
 | §13.4.3 | An OR join waits while a live sibling can still exit a cycle to an unmarked input. | O loop exit after restore, H and Z `inclusive_loop` | More cyclic graphs and combinations of joins need evidence |
 | §13.4.4 | Only the winner continues and withdraws the other catches in its activation. | Z `race_signal`, `race_timer` and `race_message` | Broker comparison covers exclusive races |
 | §13.4.5 | Activation counts include all queued tokens per edge. A single round consumes at most one per edge, remembers marked edges and resets before reevaluating surplus. | O duplicate inputs across restore, H `complex_repeated_tokens` | Z verifies broker rejection of this construct |
-| §13.3.7 | A Complex rule reads the completing iteration and explicitly mapped event inputs. One emits the first completion once across restores. | O counter cases, R signal mapping and referenced message | External transports require host bindings |
-| §13.3.7 | An incomplete group registers no compensation. A fully completed group with a single attached handler invokes it once. | R sequential and parallel early completion, boundary compensation | A dedicated compensation event subprocess uses separate snapshots |
-| §13.5 | A winning message leaves an independent timer deadline and finite repetition budget intact. Escalation can win a multiple boundary catch. | R rearming and escalation, Z and H `overlapping_event_handlers` | Mixed top-level start groups still need a shared policy |
+| §13.5.2 | Intermediate catches respect alternative and parallel triggers. Sibling writes can satisfy a condition. | O multiple and conditional catches, H `multiple_catch` and `conditional_catch` | Z records two broker rejections |
+| §13.5.3 | A winning message preserves an independent timer deadline and finite repetition budget. Escalation can win a multiple boundary catch. | R rearming and escalation, Z `finite_timer_boundary` | The host owns delivery timing |
+| §13.5.4 | Event subprocesses can remain subscribed across repeated and overlapping deliveries until the enclosing scope ends. | O passive cleanup, Z and H `overlapping_event_handlers` | External triggers need host delivery |
 | §13.5.5 | Completed embedded work passes its default compensation to the enclosing scope in completion order. Unwind in reverse, retaining each snapshot. | R sequential and parallel, H and Z `nested_compensation`, W nested transaction cancellation | Only local scopes. No external compensation coordinator |
+| §13.5.6 | Termination ends sibling work in the current scope while a normal end lets the other branch continue. | Z `scope_terminate` and `scope_normal` | Separate scopes tested explicitly |
 
 ## Start groups
 

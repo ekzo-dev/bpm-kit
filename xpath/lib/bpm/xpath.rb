@@ -26,6 +26,7 @@ module BPM
           bindings[name] = case value
           when true, false then "boolean(#{path}[.='true'])"
           when Numeric then "number(#{path})"
+          when Nokogiri::XML::Node then "(#{path}/*)"
           when String then "string(#{path})"
           else path
           end

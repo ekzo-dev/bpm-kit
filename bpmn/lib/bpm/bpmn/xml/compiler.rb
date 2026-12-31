@@ -388,7 +388,7 @@ module BPM::BPMN
             language = node["scriptFormat"] || node["scriptLanguage"]
             unsupported!(child, element) unless element.is_a?(ScriptTask) && language
             leaf!(child, element)
-            provider = @engine.language(language)
+            provider = expression_provider(child, language)
             source = child.content
             source = provider.formal_source(source, explicit: true) if provider.respond_to?(:formal_source)
             element.implementation = Script.new(child.content,
@@ -588,6 +588,16 @@ module BPM::BPMN
         end
       end
 
+      def expression_provider(node, uri)
+        provider = @engine.language(uri)
+        return provider unless provider.respond_to?(:with_namespaces)
+        prefixes = node.namespace_scopes.filter_map { |ns| [ns.prefix, ns.href] if ns.prefix }.to_h
+        provider = provider.with_namespaces(prefixes)
+        return provider unless (uri || @engine.registry.default_language) == XPathBindings::URI
+
+        XPathBindings::Provider.new(provider, prefixes)
+      end
+
       def formal_expression(node, element)
         leaf!(node, element)
         text = node.content.strip
@@ -603,11 +613,7 @@ module BPM::BPMN
             return Literal.new(text == "true()")
           end
         end
-        provider = @engine.language(uri)
-        if provider.respond_to?(:with_namespaces)
-          prefixes = node.namespace_scopes.filter_map { |ns| [ns.prefix, ns.href] if ns.prefix }.to_h
-          provider = provider.with_namespaces(prefixes)
-        end
+        provider = expression_provider(node, uri)
         text = provider.formal_source(text, explicit: !uri.nil?) if provider.respond_to?(:formal_source)
         # A publisher can schedule a timer start before the first execution.
         if @mode == :validate && element.is_a?(TimerEventDefinition)

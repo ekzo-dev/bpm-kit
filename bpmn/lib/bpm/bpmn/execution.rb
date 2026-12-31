@@ -649,11 +649,12 @@ module BPM::BPMN
     end
 
     # Raw expressions supplied by the host use the profile's default language.
-    def evaluate_expression(expression, variables: scope_variables)
+    def evaluate_expression(expression, variables: scope_variables, staged: nil)
       if expression.is_a?(String)
         provider = context.engine.language
         expression = provider.compile(expression, element: step, attribute: nil)
       end
+      return expression.evaluate(variables, execution: self, staged: staged) if expression.is_a?(XPathBindings::Program)
       expression&.evaluate(variables)
     end
 

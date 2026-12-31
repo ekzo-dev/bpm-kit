@@ -46,33 +46,139 @@ module BPM::BPMN
     end
   end
 
+  # A writable target is a deterministic path. The XPath subset is limited
+  # to child elements and positive positions, so no expression can select
+  # an arbitrary document or create a sparse array.
+  class AssignmentPath
+    FIELD = /(?:[[:alpha:]_][[:alnum:]_-]*:)?[[:alpha:]_][[:alnum:]_-]*/
+    SEGMENT = /\A(#{FIELD})(?:\[([1-9]\d*)\])?\z/
+
+    ACCESSORS = { "getDataObject" => "dataObject", "getDataInput" => "dataInput",
+      "getProcessProperty" => "property" }.freeze
+
+    def initialize(path, namespaces, owner, xpath: false)
+      @namespaces = namespaces
+      if xpath && (call = /\A#{XPathBindings::CALL}(?:\/|\z)/.match(path))
+        prefix, function, arguments = call.captures
+        @kind = ACCESSORS[function]
+        names = arguments.scan(XPathBindings::STRING)
+        unless @kind && names.one? && (!prefix || namespaces[prefix] == XML::Document::MODEL)
+          owner.invalid!("Invalid assignment accessor")
+        end
+        @name = names.first[1...-1]
+        path = call.post_match
+        unless call[0].end_with?("/")
+          @parts = []
+          return
+        end
+        owner.invalid!("Invalid assignment path") if path.start_with?("/")
+      end
+      @absolute = path.start_with?("/")
+      @parts = path.delete_prefix("=").delete_prefix("$").delete_prefix("/").split(/[.\/]/, -1).map do |part|
+        match = SEGMENT.match(part)
+        owner.invalid!("Expected a field path") unless match
+        name, position = match.captures
+        if name.include?(":") && !namespaces.key?(name.split(":").first)
+          owner.invalid!("Unknown namespace in assignment path")
+        end
+        [name, position&.to_i]
+      end
+      owner.invalid!("Empty assignment path") if @parts.empty?
+    end
+
+    def validate_target!(target, owner)
+      return unless @kind
+      item = target.target || target
+      unless item.kind == @kind && [item.id, item.variable_name].include?(@name)
+        owner.invalid!("Assignment accessor does not match targetRef")
+      end
+    end
+
+    def parts(target)
+      return @parts if @kind
+      name, position = @parts.first
+      [target.id, target.variable_name].include?(name) && !position ? @parts.drop(1) : @parts
+    end
+
+    def write(target, current, value)
+      path = parts(target)
+      return value.deep_dup if path.empty?
+      if (target.item_type || target.target&.item_type)&.schema && current.is_a?(String)
+        return write_xml(current, path, value)
+      end
+
+      current = {} if current.nil?
+      cursor = current
+      path.each_with_index do |(key, position), index|
+        raise ExecutionError, "Expected object at assignment #{key}" unless cursor.is_a?(Hash)
+        if position
+          cursor = cursor[key]
+          unless cursor.is_a?(Array) && position <= cursor.size
+            raise ExecutionError, "No element at #{key}[#{position}]"
+          end
+          key = position - 1
+        end
+        if index == path.size - 1
+          cursor[key] = value.deep_dup
+        else
+          cursor[key] = {} if cursor[key].nil?
+          cursor = cursor[key]
+        end
+      end
+      current
+    end
+
+    private
+
+    def write_xml(current, path, value)
+      document = XML::Document.parse(current)
+      query = path.map { |name, pos| pos ? "#{name}[#{pos}]" : name }.join("/")
+      query = "/#{query}" if @absolute && path.equal?(@parts)
+      nodes = document.root.xpath(query, @namespaces)
+      raise ExecutionError, "An XML assignment must select one element" unless nodes.one?
+      raise ExecutionError, "An XML text assignment requires a scalar" if value.is_a?(Array) || value.is_a?(Hash)
+      nodes.first.content = value.to_s
+      document.root.to_xml
+    end
+  end
+
   class DataAssociation < Element
     attr_accessor :sources, :target, :transformation, :assignments
 
+    def bind_target(item)
+      assignments&.each { |_, path| path.validate_target!(item, self) }
+      self.target = item
+    end
+
     def value(execution)
-      result = if transformation
-        execution.evaluate_expression(transformation)
-      elsif sources.one?
-        sources.first.read(execution).deep_dup
+      return target.convert(sources.first.read(execution).deep_dup) unless transformation || assignments
+
+      values = execution.scope_variables
+      sources.each do |source|
+        value = source.read(execution)
+        values[source.variable_name] = value
+        values[source.id] = value if source.id
       end
+      # §10.4.2. A transformation replaces the value, then assignments
+      # update it in document order. Only a plain association copies a source.
+      if transformation
+        result = execution.evaluate_expression(transformation, variables: values).deep_dup
+      elsif assignments.first.last.parts(target).any?
+        result = if target.kind == "dataInput"
+          execution.local_variables[target.variable_name].deep_dup
+        else
+          target.read(execution.parent || execution).deep_dup
+        end
+      end
+      staged = transformation ? target : nil
       assignments&.each do |expression, path|
-        parts = path.dup
-        parts.shift if [target.id, target.variable_name].include?(parts.first)
-        field = execution.evaluate_expression(expression)
-        if parts.empty?
-          result = field
-          next
+        if staged
+          values[target.variable_name] = result
+          values[target.id] = result if target.id
         end
-        result = {} if result.nil?
-        cursor = result
-        parts.each_with_index do |key, index|
-          raise ExecutionError, "Expected object at assignment #{key}" unless cursor.is_a?(Hash)
-          if index == parts.size - 1
-            cursor[key] = field
-          else
-            cursor = cursor[key] ||= {}
-          end
-        end
+        field = execution.evaluate_expression(expression, variables: values, staged: staged)
+        result = path.write(target, result, field)
+        staged = target
       end
       target.convert(result)
     end

@@ -28,6 +28,18 @@ limitations, diagnostics and the extension API.
 The [execution matrix](CONFORMANCE.md) describes the model reader, registered
 bindings, timer and correlation contracts, reference corpus and known gaps.
 
+## Data associations
+
+A plain association copies one typed source. A transformation can combine
+multiple sources by name or ID. Assignments run in XML order and preserve
+unrelated target fields. Use `$order/items[2]/total` for an indexed field.
+With the [XPath provider](../xpath/README.md#bpmn-expressions) the target can
+also start with `getDataObject('order')`, `getDataInput('price')` or
+`getProcessProperty('tenant')` when it matches the association target.
+Indexes start at one. Arrays must already contain the selected position.
+For registered XML elements, select one existing child to replace its text.
+The final value is validated before it reaches the enclosing scope.
+
 ## Sources
 
 The runtime and tests derive from the [workflow-kit BPMN gem](https://github.com/ekzobrain/workflow-kit/tree/e8d104fbf88f14981cfc2468a152e31d5b0783ce/bpmn).

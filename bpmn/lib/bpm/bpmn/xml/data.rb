@@ -56,10 +56,13 @@ module BPM::BPMN
             [from, to].compact.each { |node| standard!(node, binding) }
             binding.invalid!("Assignment requires from and to") unless from&.name == "from" && to&.name == "to"
             leaf!(to, binding)
-            path = to.content.strip.delete_prefix("=").delete_prefix("$").delete_prefix("/")
-            binding.invalid!("Expected a field path") unless /\A[[:alpha:]_][[:alnum:]_-]*(?:[.\/][[:alpha:]_][[:alnum:]_-]*)*\z/.match?(path)
+            language = to["language"] || @definitions.expression_language
+            @engine.language(language) if language
+            prefixes = to.namespace_scopes.filter_map { |ns| [ns.prefix, ns.href] if ns.prefix }.to_h
+            xpath = (language || @engine.registry.default_language) == XPathBindings::URI
+            path = AssignmentPath.new(to.content.strip, prefixes, binding, xpath: xpath)
             association.assignments ||= []
-            association.assignments << [formal_expression(from, binding), path.split(/[.\/]/)]
+            association.assignments << [formal_expression(from, binding), path]
           when "transformation"
             association.transformation = formal_expression(child, association)
           else unsupported!(child, association)

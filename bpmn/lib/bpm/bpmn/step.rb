@@ -54,11 +54,11 @@ module BPM::BPMN
     def resolve_associations(scope)
       input_associations.each do |mapping|
         mapping.sources.map! { |ref| scope.resolve_item(ref) }
-        mapping.target = resolve_item(mapping.target, "dataInput")
+        mapping.bind_target(resolve_item(mapping.target, "dataInput"))
       end
       output_associations.each do |mapping|
         mapping.sources.map! { |ref| resolve_item(ref, "dataOutput") }
-        mapping.target = scope.resolve_item(mapping.target)
+        mapping.bind_target(scope.resolve_item(mapping.target))
       end
       multi_instance&.resolve_collection(scope)
     end

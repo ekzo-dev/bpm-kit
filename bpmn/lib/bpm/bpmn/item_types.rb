@@ -14,7 +14,17 @@ module BPM::BPMN
       "long" => (-2**63...2**63), "unsignedInt" => (0...2**32), "unsignedLong" => (0...2**64),
       "unsignedShort" => (0...65536), "unsignedByte" => (0...256)
     }.freeze
-    SCALAR = %w[anyType string normalizedString token boolean decimal double float date dateTime time].freeze
+    SCALAR = %w[anyType string normalizedString token boolean decimal double float].freeze
+
+    # Validate XML lexical spaces using a fixed, local schema. Values stay
+    # strings across the JSON checkpoint, including offsets and binary text.
+    LEXICAL = %w[date time dateTime duration gYear gYearMonth gMonth gMonthDay gDay
+      anyURI language Name NCName NMTOKEN NMTOKENS hexBinary base64Binary].freeze
+    LEXICAL_SCHEMA = Nokogiri::XML::Schema(<<~XML)
+      <xs:schema xmlns:xs="#{XSD}">
+        #{LEXICAL.map { |name| %(<xs:element name="#{name}" type="xs:#{name}"/>) }.join}
+      </xs:schema>
+    XML
 
     attr_accessor :schema
 
@@ -35,7 +45,7 @@ module BPM::BPMN
     def validate_type!
       return if schema || !structure_ref || kind == "Physical"
       name = structure_ref.split(":").last
-      unless type_namespace == XSD && (INTEGER_LIMITS.key?(name) || SCALAR.include?(name))
+      unless type_namespace == XSD && (INTEGER_LIMITS.key?(name) || SCALAR.include?(name) || LEXICAL.include?(name))
         invalid!("Unsupported item structure #{structure_ref.inspect}")
       end
     end
@@ -70,12 +80,13 @@ module BPM::BPMN
         number = Float(raw)
         raise ArgumentError unless number.finite?
         number
-      when "date"
-        raise ArgumentError unless /\A\d{4}-\d{2}-\d{2}(?:Z|[+-]\d\d:\d\d)?\z/.match?(raw)
-        Date.iso8601(raw[0, 10])
-        raw
-      when "time", "dateTime"
-        Time.iso8601(name == "time" ? "2000-01-01T#{raw}" : raw)
+      when *LEXICAL
+        raise ArgumentError if value.is_a?(Array) || value.is_a?(Hash)
+        raw = raw.tr("\t\r\n", "   ").squeeze(" ")
+        doc = Nokogiri::XML::Document.new
+        doc.root = doc.create_element(name)
+        doc.root.content = raw
+        raise ArgumentError unless LEXICAL_SCHEMA.valid?(doc)
         raw
       when "string", "normalizedString", "token"
         raise ArgumentError if value.is_a?(Array) || value.is_a?(Hash)

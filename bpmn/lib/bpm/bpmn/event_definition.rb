@@ -177,7 +177,7 @@ module BPM::BPMN
     def time_due(execution = nil, occurrence: 0, after: Time.current)
       value = if timer_expression
         variables = execution && !timer_expression.is_a?(Literal) ? execution.scope_variables : {}
-        timer_expression.evaluate(variables)
+        execution ? execution.evaluate_expression(timer_expression, variables: variables) : timer_expression.evaluate(variables)
       else
         time_date || time_duration || time_cycle
       end
