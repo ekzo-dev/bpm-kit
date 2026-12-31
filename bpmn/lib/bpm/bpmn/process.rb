@@ -86,6 +86,10 @@ module BPM::BPMN
             end
           end
           step.wire_references(definitions, executable: executable)
+          if step.triggered_by_event && step.start_events.first.event_definitions.any?(CompensateEventDefinition)
+            invalid!("Duplicate compensation handler") if compensation_handler
+            self.compensation_handler = step
+          end
           @index.merge!(step.index)
         when EventBasedGateway
           if step.instantiate
@@ -191,7 +195,7 @@ module BPM::BPMN
             event.invalid!("Invalid cancel event")
           end
         when CompensateEventDefinition
-          unless event.is_throwing? || event.is_a?(BoundaryEvent)
+          unless event.is_throwing? || event.is_a?(BoundaryEvent) || (triggered_by_event && event.is_a?(StartEvent))
             event.invalid!("Unsupported compensation catch")
           end
           local_step(event, definition.activity_ref) if definition.activity_ref
@@ -224,6 +228,7 @@ module BPM::BPMN
 
     def execute(execution)
       sub_processes.select(&:triggered_by_event).each do |sub|
+        next if sub == compensation_handler
         execution.execute_step(sub.start_events.first, event_scope_id: sub.id)
       end
       if execution.start_event_id
@@ -232,7 +237,9 @@ module BPM::BPMN
         end
         return execution.execute_step(gateway) if gateway
       end
-      start_event = if execution.start_event_id
+      start_event = if triggered_by_event && execution.compensation_inputs
+        start_events.first
+      elsif execution.start_event_id
         (start_events + message_starters).find { |event| event.id == execution.start_event_id }
       else
         default_start_event

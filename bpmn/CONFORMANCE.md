@@ -30,6 +30,32 @@ declaration XML as `config.import("urn:orders", xml)`. Qualified references to
 imported messages can then bind by namespace. Arbitrary external process execution,
 WSDL resolution and automatic discovery of resources are outside that contract.
 
+## Execution conformance matrix
+
+The reference is [OMG BPMN 2.0.2](https://www.omg.org/spec/BPMN/2.0.2/PDF).
+Each row identifies a behavior, its boundary and a reproducible check. “Tested”
+applies to the named cases only. Use `bundle exec rake test:core test:bpmn`.
+In the table, O means [operational tests](../test/bpmn/operational_semantics_test.rb).
+W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
+`spec/integration/execution_parity_spec.rb`. Workflow is a separate host.
+
+| Rule | Engine | Workflow | Evidence or remaining work |
+| --- | --- | --- | --- |
+| §2.3.2 process and collaboration import | Partial | One executable pool | MIWG reader and O pool fixtures |
+| §13.2 correlated creation | Partial | Single starts and message correlation | O instantiating receive, Z participant and two orders |
+| §13.3.1 outgoing activity conditions | Tested | Recoverable incident | W retries without redispatch |
+| §13.3.2 startQuantity and completionQuantity | Tested on incoming and outgoing edges | Persisted token counts | O two arrivals and three outputs |
+| §13.3.2 required and optional I/O sets | Ordered presence check | Resume on data change or incident repair | O alternatives and explicit null, W missing input and output |
+| §10.4.2 associations and types | Partial | Host variables | O copy and transformation |
+| §13.3 loop and multiple instances | Partial | Sequential and parallel | O and Z early completion, cancellation, restore |
+| §13.4 joins and event races | Partial | Persisted | O excess arrivals, Z AND/OR and three race outcomes |
+| §13.5 message, signal, condition and timer | Partial | Durable subscriptions | O and Z event subprocesses, repeated delivery and timers |
+| §13.5 error and compensation | Partial | Persisted work queue | O unwind on escaping error, async throw, compensation event subprocess per iteration, Z explicit undo |
+| §10.3.5 transaction | Compensation method | Local scope | O cancel after two activities. Store and Image require a recovery provider |
+| §10 human work and resources | Host assignments | Forms, no identity binding | O assignments. Claim and candidate APIs require host policy |
+| §8 languages and integration | Registered providers | FEEL and B-FEEL | Full general XPath and WSDL bindings are outside the core |
+| §13.1 non-operational constructs | Selected extensions | Manual tasks pass through | Ad-hoc selection needs host interaction |
+
 ## Coverage by rule
 
 | Area | Behavior exercised | Boundary of the implementation |
@@ -40,8 +66,8 @@ WSDL resolution and automatic discovery of resources are outside that contract.
 | §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Custom multi-instance behavior definitions are unsupported. |
 | §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Arbitrary cyclic synchronization and parallel instantiating gateways need further tests and implementation. |
 | §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions. Top-level parallel multiple starts, mixed conditional starts and grouped conversation starts require a persistent collector. Conditional starts use caller-supplied variables. |
-| §§10, 13, data | Properties, data objects and references, named input/output sets, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. General XML typing, XSD value conversion, per-field assignments, optional set negotiation and general XPath need additional providers or implementation. |
-| §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Asynchronous compensation, distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
+| §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. General XML typing, XSD value conversion, per-field assignments and general XPath need additional providers or implementation. |
+| §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
 
 ## Host integration
 

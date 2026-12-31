@@ -2,9 +2,9 @@
 
 module BPM::BPMN
   class CompensateEventDefinition < EventDefinition
-    attr_accessor :activity_ref
+    attr_accessor :activity_ref, :asynchronous
     def execute(execution)
-      execution.compensate(activity_ref) if execution.step.is_throwing?
+      execution.compensate(activity_ref, asynchronous: asynchronous) if execution.step.is_throwing?
     end
   end
 
@@ -22,7 +22,14 @@ module BPM::BPMN
     # The enclosing scope owns completed work in actual completion order.
     # A boundary on a subprocess supersedes its default nested compensation.
     def register_compensation
-      return unless parent && completed? && !multi_instance_instance
+      return unless parent && completed?
+      if multi_instance_instance
+        return unless step.compensation_handler.is_a?(SubProcess) && step.compensation_handler.triggered_by_event
+      elsif multi_instance_body? && step.compensation_handler.is_a?(SubProcess) && step.compensation_handler.triggered_by_event
+        parent.compensation_stack ||= []
+        parent.compensation_stack.concat(Array(compensation_stack))
+        return
+      end
       if step.compensation_handler
         parent.compensation_stack ||= []
         parent.compensation_stack << {
@@ -35,14 +42,46 @@ module BPM::BPMN
       end
     end
 
-    def compensate(activity_ref, cancel: false)
+    attr_accessor :error_recovery
+
+    # Only unwind scopes that the error actually escapes. An error event
+    # subprocess owns recovery inside its own scope.
+    def compensate_error(boundary, code, payload)
+      scopes = []
+      cursor = self
+      while (scope = cursor.parent) && scope != boundary&.parent
+        scopes << [scope, cursor] if scope.step.is_a?(Process)
+        cursor = scope
+      end
+      return false unless scopes.any? { |scope, _| scope.compensation_stack&.any? }
+
+      @error_recovery = { "code" => code, "payload" => payload, "target" => boundary&.id }
+      @status = "failing"
+      @compensation_queue = scopes.flat_map do |scope, path|
+        scope.children.each { |child| child.terminate unless child == path || child.ended? }
+        work = Array(scope.compensation_stack).reverse
+        scope.compensation_stack = nil
+        work
+      end
+      advance_compensation
+      true
+    end
+
+    def compensate(activity_ref, cancel: false, asynchronous: false)
       @cancel_transaction = cancel
       requested, remaining = Array(parent.compensation_stack).partition do |entry|
         activity_ref.nil? || entry["owner"] == activity_ref
       end
       parent.compensation_stack = remaining
-      @compensation_queue = requested.reverse
-      advance_compensation
+      if asynchronous
+        requested.reverse_each do |entry|
+          handler = context.element_by_id(entry.fetch("handler"))
+          parent.execute_step(handler, compensation_inputs: entry.fetch("snapshot"))
+        end
+      else
+        @compensation_queue = requested.reverse
+        advance_compensation
+      end
     end
 
     # Each handler is an ordinary execution and may stop for an external job.
@@ -58,7 +97,18 @@ module BPM::BPMN
           return if ended?
         end
         @compensation_queue = nil
-        if cancel_transaction
+        if error_recovery
+          recovery = error_recovery
+          @error_recovery = nil
+          cursor = self
+          while cursor.parent
+            cursor = cursor.parent
+            target = cursor.children.find { |child| child.id == recovery["target"] }
+            return target.signal(recovery.fetch("payload")) if target&.waiting?
+          end
+          cursor.uncaught_error_code = recovery.fetch("code")
+          cursor.terminate
+        elsif cancel_transaction
           boundary = parent.parent.children.find do |child|
             child.attached_to_id == parent.id && child.waiting? && child.trigger_definition.is_a?(CancelEventDefinition)
           end

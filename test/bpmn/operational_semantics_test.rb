@@ -418,5 +418,134 @@ module BPM::BPMN
       source = xml.sub('id="other" isExecutable="true"', 'id="other" isExecutable="false"')
       assert_equal ["p"], engine.context(source).start_with_message(message_name: "request").map { |root| root.step.id }
     end
+
+    it "groups incoming tokens and emits the configured number per outgoing edge" do
+      xml = model(<<~XML)
+        <startEvent id="s"/>#{flow("s", "a")}#{flow("s", "b")}
+        <task id="a"/><task id="b"/>#{flow("a", "work")}#{flow("b", "work")}
+        <task id="work" startQuantity="2" completionQuantity="3"/>#{flow("work", "next")}
+        <task id="next"/>
+      XML
+      root = engine.start(xml)
+      root.child_by_step_id("a").signal
+      assert_equal "quantity", root.child_by_step_id("work").wait_reason
+      root = engine.restore(xml, execution_state: root.serialize)
+      root.child_by_step_id("b").signal
+      root.child_by_step_id("work").signal
+      assert_equal ["next"] * 3, root.waiting_tasks.map { |task| task.step.id }
+      root.waiting_tasks.each(&:signal)
+      assert root.completed?
+      assert_raises(InvalidDefinitionError) { engine.compile(xml.sub('startQuantity="2"', 'startQuantity="0"')) }
+    end
+
+    it "waits for a required input and distinguishes null from missing after restore" do
+      xml = model(<<~XML)
+        <dataObject id="source"/><task id="provide"/>
+        <task id="work">
+          <ioSpecification>
+            <dataInput id="i" name="value"/><dataInput id="extra"/>
+            <inputSet><dataInputRefs>i</dataInputRefs><optionalInputRefs>extra</optionalInputRefs></inputSet>
+            <outputSet/>
+          </ioSpecification>
+          <dataInputAssociation><sourceRef>source</sourceRef><targetRef>i</targetRef></dataInputAssociation>
+        </task>
+      XML
+      root = engine.start(xml)
+      assert_equal "input_set", root.child_by_step_id("work").wait_reason
+      root = engine.restore(xml, execution_state: root.serialize)
+      root.child_by_step_id("provide").signal({source: nil})
+      assert_equal({"value" => nil}, root.waiting_tasks.first.local_variables)
+      root.waiting_tasks.first.signal
+      assert root.completed?
+    end
+
+    it "selects available alternative sets and exports only the first matching output" do
+      xml = model(<<~XML)
+        <dataObject id="a"/><dataObject id="b"/>
+        <task id="work">
+          <ioSpecification>
+            <dataInput id="one"/><dataInput id="two"/><dataOutput id="x"/><dataOutput id="y"/>
+            <inputSet><dataInputRefs>one</dataInputRefs></inputSet><inputSet><dataInputRefs>two</dataInputRefs></inputSet>
+            <outputSet><dataOutputRefs>x</dataOutputRefs></outputSet><outputSet><dataOutputRefs>y</dataOutputRefs></outputSet>
+          </ioSpecification>
+          <dataOutputAssociation><sourceRef>x</sourceRef><targetRef>a</targetRef></dataOutputAssociation>
+          <dataOutputAssociation><sourceRef>y</sourceRef><targetRef>b</targetRef></dataOutputAssociation>
+        </task>
+      XML
+      root = engine.start(xml, variables: {two: false})
+      assert_equal({"two" => false}, root.waiting_tasks.first.local_variables)
+      root.waiting_tasks.first.signal({x: 4, y: 7})
+      assert_equal({"two" => false, "a" => 4}, root.variables)
+    end
+
+    it "unwinds completed work before delivering an escaping error" do
+      xml = model(<<~XML, '<error id="err" errorCode="abort"/>')
+        <startEvent id="s"/>#{flow("s", "sub")}
+        <subProcess id="sub">
+          <startEvent id="begin"/>#{flow("begin", "reserve")}<task id="reserve"/>#{flow("reserve", "fail")}
+          <endEvent id="fail"><errorEventDefinition errorRef="err"/></endEvent>
+          <boundaryEvent id="comp" attachedToRef="reserve"><compensateEventDefinition/></boundaryEvent>
+          <task id="undo" isForCompensation="true"/>
+          <association id="link" sourceRef="comp" targetRef="undo" associationDirection="One"/>
+        </subProcess>
+        <boundaryEvent id="catcher" attachedToRef="sub"><errorEventDefinition errorRef="err"/></boundaryEvent>
+        #{flow("catcher", "recover")}<task id="recover"/>
+      XML
+      root = engine.start(xml)
+      root.child_by_step_id("sub").child_by_step_id("reserve").signal({reference: 42})
+      assert_nil root.child_by_step_id("recover")
+      root = engine.restore(xml, execution_state: root.serialize)
+      undo = root.child_by_step_id("sub").child_by_step_id("fail").waiting_tasks.first
+      assert_equal "undo", undo.step.id
+      assert_equal 42, undo.scope_variables["reference"]
+      undo.signal
+      root.child_by_step_id("recover").signal
+      assert root.completed?
+    end
+
+    it "runs asynchronous compensation alongside the subsequent path" do
+      xml = model(<<~XML)
+        <startEvent id="s"/>#{flow("s", "a")}<task id="a"/>#{flow("a", "rollback")}
+        <boundaryEvent id="comp" attachedToRef="a"><compensateEventDefinition/></boundaryEvent>
+        <task id="undo" isForCompensation="true"/>
+        <intermediateThrowEvent id="rollback"><compensateEventDefinition waitForCompletion="false"/></intermediateThrowEvent>
+        #{flow("rollback", "after")}<task id="after"/>
+        <association sourceRef="comp" targetRef="undo" associationDirection="One"/>
+      XML
+      root = engine.start(xml)
+      root.waiting_tasks.first.signal
+      assert_equal %w[after undo], root.waiting_tasks.map { |work| work.step.id }.sort
+      root.child_by_step_id("after").signal
+      refute root.completed?
+      root.child_by_step_id("undo").signal
+      assert root.completed?
+    end
+
+    it "restores a compensation event subprocess for each completed iteration" do
+      xml = model(<<~XML)
+        <startEvent id="s"/>#{flow("s", "sub")}
+        <subProcess id="sub">
+          <multiInstanceLoopCharacteristics isSequential="true"><loopCardinality>2</loopCardinality></multiInstanceLoopCharacteristics>
+          <startEvent id="begin"/>#{flow("begin", "reserve")}<task id="reserve"/>#{flow("reserve", "reserved")}<endEvent id="reserved"/>
+          <subProcess id="reverse" triggeredByEvent="true">
+            <startEvent id="trigger"><compensateEventDefinition/></startEvent>
+            #{flow("trigger", "undo")}<task id="undo"/>#{flow("undo", "done")}<endEvent id="done"/>
+          </subProcess>
+        </subProcess>
+        #{flow("sub", "rollback")}<endEvent id="rollback"><compensateEventDefinition/></endEvent>
+      XML
+      root = engine.start(xml)
+      2.times do |index|
+        root.child_by_step_id("sub").children.last.child_by_step_id("reserve").signal({reference: index})
+      end
+      [1, 0].each do |index|
+        root = engine.restore(xml, execution_state: root.serialize)
+        task = root.child_by_step_id("rollback").children.last.waiting_tasks.first
+        assert_equal "undo", task.step.id
+        assert_equal index, task.scope_variables["reference"]
+        task.signal
+      end
+      assert root.completed?
+    end
   end
 end

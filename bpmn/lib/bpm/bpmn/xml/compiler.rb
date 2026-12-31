@@ -199,7 +199,12 @@ module BPM::BPMN
 
           case name
           when "startQuantity", "completionQuantity"
-            next if attr.value == "1"
+            if element.is_a?(Activity) || element.is_a?(SubProcess)
+              count = Integer(attr.value, 10, exception: false)
+              element.invalid!("Invalid #{name}") unless count && count.between?(1, @engine.registry.max_instances)
+              name == "startQuantity" ? element.start_quantity = count : element.completion_quantity = count
+              next
+            end
           when "isForCompensation"
             if element.is_a?(Activity) || element.is_a?(SubProcess)
               element.for_compensation = boolean(attr.value)
@@ -411,7 +416,7 @@ module BPM::BPMN
         when ErrorEventDefinition then definition.error_ref = reference(node, node["errorRef"])
         when EscalationEventDefinition then definition.escalation_ref = reference(node, node["escalationRef"])
         when CompensateEventDefinition
-          unsupported!(node, event) unless boolean(node["waitForCompletion"], default: true)
+          definition.asynchronous = !boolean(node["waitForCompletion"], default: true)
           definition.activity_ref = reference(node, node["activityRef"])
         when ConditionalEventDefinition
           event.invalid!("Missing event condition") unless node.element_children.any? { |child| child.name == "condition" }

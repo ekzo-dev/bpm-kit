@@ -2,6 +2,7 @@
 
 module BPM::BPMN
   class Step < Element
+    attr_accessor :start_quantity, :completion_quantity
     attr_accessor :for_compensation, :compensation_handler
     attr_accessor :incoming, :outgoing, :default, :default_ref, :multi_instance
     attr_reader :attachments
@@ -30,6 +31,7 @@ module BPM::BPMN
     def initialize(**attributes)
       super
       @incoming, @outgoing, @attachments = [], [], []
+      @start_quantity = @completion_quantity = 1
     end
 
     def resolve_resources(definitions)
@@ -62,11 +64,23 @@ module BPM::BPMN
     def converging? = incoming.length > 1
 
     def leave(execution)
+      return if !execution.multi_instance_body? && io_sets["outputSet"].any? && !execution.select_outputs
       return execution.end(true) if execution.multi_instance_instance
       return execution.end_path if outgoing.empty?
 
       execution.end(false)
-      execution.take_all(outgoing_flows(execution))
+      route(execution)
+    end
+
+    # A retry starts after the activity and its output mappings have finished.
+    def route(execution)
+      flows = outgoing_flows(execution)
+      if flows.empty?
+        execution.wait_reason = "no_matching_sequence_flow"
+        return
+      end
+      execution.wait_reason = nil
+      execution.take_all(completion_quantity == 1 ? flows : flows * completion_quantity)
     end
 
     def outgoing_flows(execution)

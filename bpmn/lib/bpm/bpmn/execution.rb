@@ -33,7 +33,7 @@ module BPM::BPMN
     end
 
     # Each engine owns a value codec for snapshots.
-    SERIALIZED_ATTRIBUTES = %w[variables local_variables multi_instance_items compensation_inputs compensation_stack compensation_queue].freeze
+    SERIALIZED_ATTRIBUTES = %w[variables local_variables multi_instance_items error_recovery compensation_inputs compensation_stack compensation_queue].freeze
     # Callers of older engines have to copy the entire snapshot before restore.
     PRESERVES_SNAPSHOT = true
 
@@ -64,7 +64,8 @@ module BPM::BPMN
         execution.children = child_attributes.map do |ca|
           Execution.from_json(ca, context: context).tap { |child| child.parent = execution }
         end if child_attributes
-        execution.track_conditions if execution.waiting? && execution.trigger_definition.is_a?(ConditionalEventDefinition)
+        execution.track_conditions if execution.wait_reason == "input_set" ||
+          (execution.waiting? && execution.trigger_definition.is_a?(ConditionalEventDefinition))
         execution.track_conditions if execution.children.any?(&:conditions?)
         execution.track_inclusive_join if execution.children.any? { |c| c.wait_reason == "join" && c.step.is_a?(InclusiveGateway) }
         # A previous snapshot format derived this counter by scanning all
@@ -137,6 +138,14 @@ module BPM::BPMN
     end
 
     def execute_step(step, attached_to: nil, sequence_flow: nil, event_gateway_id: nil, **options)
+      if sequence_flow && step.start_quantity > 1
+        pending = children.find { |node| node.step.equal?(step) && node.wait_reason == "quantity" }
+        if pending
+          pending.tokens_in << sequence_flow.id
+          pending.start if pending.tokens_in.size == step.start_quantity
+          return pending
+        end
+      end
       # Only synchronizing gateways consume multiple arrivals. Queue excess
       # tokens on distinct visits so a join consumes at most one per edge.
       if sequence_flow && step.is_a?(Gateway) && step.synchronizing?
@@ -154,14 +163,26 @@ module BPM::BPMN
         attached_to_id: attached_to&.id, event_gateway_id: event_gateway_id, **options)
       children << child
       child.tokens_in << sequence_flow.id if sequence_flow
-      child.start
+      if sequence_flow && step.start_quantity > 1
+        child.wait_reason = "quantity"
+      else
+        child.start
+      end
       child
     end
 
     def start
+      @wait_reason = nil
+      unless multi_instance_body? || trigger_index
+        unless map_input_variables
+          @status = "ready"
+          @wait_reason = "input_set"
+          track_conditions
+          return
+        end
+      end
       @status = "started"
       @started_at = Time.current
-      map_input_variables unless multi_instance_body? || trigger_index
       context.notify_listener(:execution_started, execution: self)
       # The loop body owns the boundary events. Each iteration shares its
       # step, but an interrupting boundary must terminate the whole body.
@@ -179,7 +200,34 @@ module BPM::BPMN
     end
 
     def continue
+      return step.route(self) if completed? && wait_reason == "no_matching_sequence_flow"
+      return step.leave(self) if wait_reason == "output_set"
+      return start if wait_reason == "input_set"
       step.execute(self)
+    end
+
+    def retry_transition(values)
+      case wait_reason
+      when "input_set"
+        (parent || self).variables.merge!(values)
+      when "output_set", "no_matching_sequence_flow"
+        variables.merge!(values)
+        parent.variables.merge!(values) if completed? && parent
+      else
+        raise ExecutionError, "Not a blocked transition"
+      end
+      continue
+    end
+
+    def select_outputs
+      @output_set = step.io_sets["outputSet"].find { |group| group.available?(variables) }
+      if @output_set
+        @wait_reason = nil
+        return true
+      end
+      @status = "completing"
+      @wait_reason = "output_set"
+      false
     end
 
     # --- Multi-instance --------------------------------------------------------
@@ -346,7 +394,7 @@ module BPM::BPMN
     end
 
     def path_ended?
-      event_scope_id || (ended? && !@pending_outgoing)
+      event_scope_id || (ended? && !wait_reason && !@pending_outgoing)
     end
 
     def take_all(sequence_flows)
@@ -365,7 +413,7 @@ module BPM::BPMN
     def take(sequence_flow)
       to_step = sequence_flow.target
       tokens_out.push sequence_flow.id
-      tokens_out.uniq!
+      tokens_out.uniq! if step.completion_quantity == 1
       context.notify_listener(:flow_taken, execution: self, sequence_flow: sequence_flow)
       gateway_id = id if step.is_a?(EventBasedGateway)
       parent.execute_step(to_step, sequence_flow: sequence_flow, event_gateway_id: gateway_id)
@@ -439,8 +487,12 @@ module BPM::BPMN
         context.registry.max_instances.times do
           match = ready_condition
           return unless match
-          match.condition = true
-          match.signal
+          if match.wait_reason == "input_set"
+            match.start
+          else
+            match.condition = true
+            match.signal
+          end
         end
         raise ExecutionError, "Conditional events did not settle"
       ensure
@@ -450,6 +502,7 @@ module BPM::BPMN
 
     def ready_condition
       return if !conditions? || ended?
+      return self if wait_reason == "input_set" && (@ready_inputs = input_selection)
       if waiting? && trigger_definition.is_a?(ConditionalEventDefinition)
         ready = evaluate_condition(trigger_definition.expression)
         return self if ready && !condition
@@ -488,8 +541,10 @@ module BPM::BPMN
     # error. Return the selected execution, or nil for an unhandled error.
     def throw_error(error_code, variables: {})
       boundary = catching_boundary(error_code, ErrorEventDefinition, &:error_code)
-      boundary&.signal(variables)
       context.notify_listener(:error_thrown, execution: self, error_code: error_code)
+      return self if compensate_error(boundary, error_code, variables)
+
+      boundary&.signal(variables)
       boundary
     end
 
@@ -697,6 +752,7 @@ module BPM::BPMN
         compensation_stack: compensation_stack && context.registry.codec.serialize(compensation_stack),
         compensation_queue: compensation_queue && context.registry.codec.serialize(compensation_queue),
         cancel_transaction: cancel_transaction,
+        error_recovery: error_recovery && context.registry.codec.serialize(error_recovery),
         resetting: resetting,
         event_scope_id: event_scope_id,
         trigger_index: trigger_index,
@@ -773,17 +829,45 @@ module BPM::BPMN
       end
     end
 
+    def input_selection
+      candidates = step.io_sets["inputSet"]
+      values = local_variables.dup
+      candidates.each do |group|
+        group.items.each do |item|
+          key = item.variable_name
+          next if values.key?(key)
+          mapping = step.input_associations.find { |association| association.target == item }
+          if mapping
+            next unless mapping.sources.all? { |source| source.available?(self) }
+            values[key] = mapping.value(self)
+          elsif scope_variables.key?(key)
+            values[key] = scope_variables[key]
+          end
+        end
+        return values.slice(*group.items.map(&:variable_name)) if group.available?(values)
+      end
+      nil
+    end
+
     def map_input_variables
-      step.input_associations.each do |association|
-        local_variables[association.target.variable_name] = association.value(self)
+      if step.io_sets["inputSet"].any? { |group| group.items.any? }
+        selected = @ready_inputs || input_selection
+        @ready_inputs = nil
+        return false unless selected
+        local_variables.merge!(selected)
+      else
+        step.input_associations.each do |association|
+          local_variables[association.target.variable_name] = association.value(self)
+        end
       end
       expression = step&.input_mappings_expression
-      return unless expression
+      return true unless expression
 
       # Input mappings create local variables visible to this activity
       # and its children. They never propagate to the parent.
       mapped = evaluate_expression(expression)
       local_variables.deep_merge!(mapped) if mapped.is_a?(Hash)
+      true
     end
 
     def propagate_variables
@@ -804,6 +888,9 @@ module BPM::BPMN
       end
 
       step.output_associations.each do |association|
+        if @output_set && @output_set.items.any?
+          next unless association.sources.all? { |item| @output_set.items.include?(item) && variables.key?(item.variable_name) }
+        end
         association.target.write(self, association.value(self))
       end
       return unless step&.output_mappings_expression

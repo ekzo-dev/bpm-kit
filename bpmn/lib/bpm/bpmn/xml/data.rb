@@ -24,13 +24,16 @@ module BPM::BPMN
           when "inputSet", "outputSet"
             build(child, Element)
             expected = child.name == "inputSet" ? "dataInput" : "dataOutput"
-            refs = child.element_children.map do |ref|
+            optional = child.name == "inputSet" ? "optionalInputRefs" : "optionalOutputRefs"
+            members, extras = [], []
+            child.element_children.each do |ref|
               standard!(ref, owner)
-              unsupported!(ref, owner) unless ref.name == "#{expected}Refs"
+              unsupported!(ref, owner) unless ["#{expected}Refs", optional].include?(ref.name)
               leaf!(ref, owner)
-              owner.resolve_item(ref.content.strip, expected)
+              item = owner.resolve_item(ref.content.strip, expected)
+              (ref.name == optional ? extras : members) << item
             end
-            owner.add_io_set(child.name, refs)
+            owner.add_io_set(child.name, IOSet.new(members | extras, members - extras))
           else unsupported!(child, owner)
           end
         end

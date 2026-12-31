@@ -1,10 +1,19 @@
 # frozen_string_literal: true
 
 module BPM::BPMN
+  IOSet = Data.define(:items, :required) do
+    def available?(values) = required.all? { |item| values.key?(item.variable_name) }
+  end
+
   class DataItem < Element
     attr_accessor :kind, :reference, :target, :collection, :item_subject_ref
 
     def variable_name = target ? target.variable_name : (name.presence || id)
+
+    def available?(execution)
+      return target.available?(execution) if target
+      kind == "dataStore" || execution.scope_variables.key?(variable_name)
+    end
 
     def read(execution)
       return target.read(execution) if target
