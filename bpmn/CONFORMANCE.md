@@ -30,8 +30,10 @@ declaration XML as `config.import("urn:orders", xml)`. Qualified references to
 imported messages can then bind by namespace. Arbitrary external process execution,
 automatic discovery of resources and remote WSDL resolution are outside that contract.
 Register XML Schema and WSDL 1.1 documents by namespace via the same import
-registry. XSD validation accepts a serialized global element matching the
-structure QName. Local XSD includes and nested imports are refused. WSDL port
+registry. A global XSD element requires its declared QName. Named complex
+types validate the contents of an XML wrapper, and named simple types
+validate scalar lexical values. An element takes precedence if it has the
+same QName as a type. Local XSD includes and nested imports are refused. WSDL port
 types expose operation signatures. No SOAP transport is inferred from XML.
 
 ## Execution conformance matrix
@@ -47,13 +49,13 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | --- | --- | --- | --- |
 | §2.3.2 process and collaboration import | Explicit process type and definitional collaboration | One executable pool | MIWG reader, O explicit pool and invalid reference |
 | §8.5 service contracts | Registered WSDL ports, operation messages | Connector selected by registered implementation URI | O WSDL, W explicit operation and XPath |
-| §8.4.10 item definitions | XSD numerics, text, boolean, calendar, duration, identifiers, binary text and registered XML elements | Typed association boundaries | O overflow and XML payloads, D lexical validation |
+| §8.4.10 item definitions | XSD numerics, text, boolean, calendar, duration, identifiers, binary text, registered XML elements and named types | Typed association boundaries | O overflow and XML payloads, D lexical validation |
 | §13.2 correlated creation | Multiple parallel start barrier and parallel gateway branches | Durable group per definition and key | O restore, W deferred pair and concurrent delivery in `message_delivery_race_spec.rb` |
 | §9 conversations | Nested nodes, links and call mappings | Reuse an active instance for related starts | O call cycle, W conversation join and key reuse |
 | §9 directed messages | Resolved participant and node | Address retained through TTL buffering | W skip nonmatching envelope and deliver next |
 | §13.3.1 outgoing activity conditions | Tested | Recoverable incident | W retries without redispatch |
 | §13.3.2 startQuantity and completionQuantity | Tested on incoming and outgoing edges | Persisted token counts | O two arrivals and three outputs |
-| §13.3.2 required and optional I/O sets | Ordered presence check | Resume on data change or incident repair | O alternatives and explicit null, W missing input and output |
+| §13.3.2 required and optional I/O sets | Ordered presence check with paired I/O rules | Resume on data change or incident repair | O alternatives and explicit null, W missing input and output |
 | §10.4.2 associations and types | Partial | Host variables | O copy, D multi-source transformation, ordered writes to fields and XML |
 | §13.3.7 multiple instances | All, One, None and conditional Complex | Signal dispatch through the host | O counters across restore, Z early completion and cancellation, R typed progress inputs |
 | §13.4 joins and event races | Partial | Persisted | O excess arrivals, Z AND/OR and three race outcomes |
@@ -74,7 +76,7 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 | §13.3, loops | Pre- and post-tested loops, maximum, sequential and parallel cardinality or collection, ordered output and early completion | The execution limit defaults to 10,000. Progress events support signal, escalation and message throws. Implicit inputs use the same supported data associations as tasks. |
 | §13.4, gateways | AND consumes one token per incoming edge. OR rechecks live and pending paths. XOR and OR preserve a failed routing decision for retry. Complex activation and reset use two phases. Exclusive event races share an activation ID. | Complex activation exposes incoming edge IDs as counts, their sum as `activationCount` and the phase as `waitingForStart`. Parallel instantiating gateways track outstanding members. See the rule checks below. Arbitrary cyclic synchronization remains unverified. |
 | §13.5, events | Signals, messages, conditional checks, referenced event definitions, alternative and parallel multiple catches, interrupting and non-interrupting event subprocesses, timer anchors and repeat counts | Multiple catches support message, signal, condition and timer definitions, plus escalation at boundaries and event subprocesses. Multiple throws support messages, signals and escalations. Top-level groups accept a trigger index. The host owns correlation, storage and delivery. Mixed conditional starts require external facts. Conditional starts use caller-supplied variables. |
-| §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. Assignments can replace an item, update a field or indexed child, or replace text in a single existing XML element. General XPath updates remain unsupported. Built-in types and registered global elements cover a subset of XSD. |
+| §§10, 13, data | Properties, data objects and references, ordered input/output sets with optional members and paired alternatives, single-source copies, transformations, store adapters, message retrieval and subscription bindings | Data names map to host variables. Assignments can replace an item, update a field or indexed child, or change one existing XML element or attribute. General XPath updates remain unsupported. Built-in types, registered global elements and named types cover a subset of XSD. |
 | §§10, 13, recovery | Error and escalation propagation, retained uncaught error codes, cancellation, compensation of completed work in reverse completion order, persisted snapshots and handler progress | The transaction method is compensation. Distributed commit, compensation across independent called instances and all nested multi-instance combinations are outside the verified subset. No rollback of an external effect is implicit. |
 
 ## Checks by execution rule
@@ -89,8 +91,10 @@ case. It does not imply support for every combination in a clause.
 | §8.4.2, §9 | A directed message reaches the selected participant. Related starts can use the same correlation key. | O directed message, W conversation and buffered delivery, Z `participant_message_flow` | One executable pool per Workflow publication |
 | §8.5 | A trusted port and operation resolve to a registered implementation. | O WSDL, W explicit operation | No network discovery or implicit transport |
 | §10.3.5 | Cancellation waits for the compensation job before continuing through the cancel boundary. | O reverse order, W cancellation and nested transaction | Compensation method only |
+| §10.4.1, Tables 10.61–62 | Input and output references constrain the permitted result sets. Only the first available alternative evaluates its mappings. The selection survives a retry. | D one-sided and reciprocal rules, invalid references, skipped transformation, W repair without redispatch | No mid-activity input or output streaming |
 | §10.4.2 | A plain association copies the source. A transformation reads typed sources. Ordered assignments see preceding writes and retain siblings. | D ordered assignments and indexed updates, W resumed typed job | Child paths and positive positions only. No sparse array growth |
-| §10.4.2 | An XML write selects one element by namespace and the final value satisfies its registered schema. | D update and invalid total, O registered XSD | Global elements and selected built-in types only |
+| §10.4.2 | An XML write selects one element or attribute by namespace. The final value satisfies its registered schema. | D invalid total and attribute restrictions, O registered XSD | Single existing node, scalar replacement |
+| §10.4.3 | Direct variables retain XSD scalar types and expose XML elements and collections as node sets. Complex type wrappers preserve their submitted root. | D named types, namespace checks, collection sum and restored attribute writes, W boolean lexical forms | Local schemas only. Workflow has no schema provisioning contract |
 | §10.4.3, Tables 10.65–67 | XPath reads declared objects, inputs, outputs and process, activity and event properties. A parent object needs an explicit owner. | D restored scopes, namespace aliases, missing names and quoted literals | Literal names in enclosing scopes. The engine also accepts element IDs |
 | §10.4.3, Table 10.68 | Process and activity state and live loop counters resolve on the current execution. | D restored process, completed activity and parallel early exit | Selected attributes only. No arbitrary instance inspection |
 | §13.1 | Manual work can pass through without scheduling a connector. | O reusable manual task | No human work tracking for manual tasks |

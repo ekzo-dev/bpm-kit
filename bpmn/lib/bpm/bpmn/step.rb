@@ -2,7 +2,7 @@
 
 module BPM::BPMN
   class Step < Element
-    attr_accessor :start_quantity, :completion_quantity, :start_group
+    attr_accessor :start_quantity, :completion_quantity, :start_group, :io_rules
     attr_accessor :for_compensation, :compensation_handler
     attr_accessor :incoming, :outgoing, :default, :default_ref, :multi_instance
     attr_reader :attachments

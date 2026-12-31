@@ -186,6 +186,189 @@ module BPM::BPMN
       assert_raises(ExecutionError) { host.start(xml, variables: input).children.first.signal("amount" => -5) }
     end
 
+    def paired_io
+      model(<<~XML)
+        <dataObject id="result"/>
+        <task id="work">
+          <ioSpecification>
+            <dataInput id="left"/><dataInput id="right"/>
+            <dataOutput id="a"/><dataOutput id="b"/>
+            <inputSet id="one"><dataInputRefs>left</dataInputRefs><outputSetRefs>first</outputSetRefs></inputSet>
+            <inputSet id="two"><dataInputRefs>right</dataInputRefs><outputSetRefs>second</outputSetRefs></inputSet>
+            <outputSet id="first"><dataOutputRefs>a</dataOutputRefs><inputSetRefs>one</inputSetRefs></outputSet>
+            <outputSet id="second"><dataOutputRefs>b</dataOutputRefs><inputSetRefs>two</inputSetRefs></outputSet>
+          </ioSpecification>
+          <dataOutputAssociation><sourceRef>a</sourceRef><targetRef>result</targetRef></dataOutputAssociation>
+          <dataOutputAssociation><sourceRef>b</sourceRef><targetRef>result</targetRef></dataOutputAssociation>
+        </task>
+      XML
+    end
+
+    it "selects the first valid input and only its paired outputs across a checkpoint" do
+      xml = paired_io
+      [xml, xml.gsub(%r{<inputSetRefs>.*?</inputSetRefs>}, ""), xml.gsub(%r{<outputSetRefs>.*?</outputSetRefs>}, "")].each do |source|
+        profile.validate(source)
+        [{left: false, right: 2}, {right: nil}].each_with_index do |variables, index|
+          root = profile.start(source, variables: variables)
+          root.variables["left"] = true
+          root = profile.restore(source, execution_state: root.serialize)
+          root.children.first.signal("a" => 1, "b" => 2)
+          assert root.completed?
+          assert_equal index + 1, root.variables["result"]
+        end
+      end
+    end
+
+    it "skips transformations for an unavailable alternative even when an earlier source is present" do
+      xml = paired_io.sub('<dataInput id="left"/>', '<dataInput id="left"/><dataInput id="extra"/>')
+        .sub('<dataInputRefs>left</dataInputRefs>', '<dataInputRefs>extra</dataInputRefs><dataInputRefs>left</dataInputRefs>')
+        .sub("</ioSpecification>", <<~XML)
+          </ioSpecification>
+          <dataInputAssociation><targetRef>extra</targetRef><transformation>1 div 0</transformation></dataInputAssociation>
+        XML
+      root = profile.start(xml, variables: {right: 2})
+      assert_equal({"right" => 2}, root.children.first.local_variables)
+      root.children.first.signal("b" => 7)
+      assert_equal 7, root.variables["result"]
+    end
+
+    it "reserves an output for an inverse-only pairing even beside an unrestricted alternative" do
+      xml = paired_io.gsub(%r{<outputSetRefs>.*?</outputSetRefs>}, "").sub("<inputSetRefs>one</inputSetRefs>", "")
+      root = profile.start(xml, variables: {right: 1})
+      root.children.first.signal("a" => 1, "b" => 2)
+      assert_equal 2, root.variables["result"]
+      assert root.completed?
+    end
+
+    it "repairs a missing paired output without reselecting the input set" do
+      xml = paired_io
+      root = profile.start(xml, variables: {right: 1})
+      root.children.first.signal("a" => 42)
+      assert_equal "output_set", root.children.first.wait_reason
+      root = profile.restore(xml, execution_state: root.serialize)
+      root.children.first.retry_transition("b" => 7)
+      assert root.completed?
+      assert_equal 7, root.variables["result"]
+    end
+
+    it "rejects dangling and contradictory input and output set references" do
+      ["missing", "one", "second"].each do |id|
+        assert_raises(InvalidDefinitionError) { profile.compile(paired_io.sub("first</outputSetRefs>", "#{id}</outputSetRefs>")) }
+      end
+      assert_raises(InvalidDefinitionError) { profile.validate(paired_io.sub("one</inputSetRefs>", "work</inputSetRefs>")) }
+    end
+
+    def order_types
+      <<~XSD
+        <xs:schema xmlns:xs="#{ItemDefinition::XSD}" targetNamespace="urn:orders"
+                   xmlns:o="urn:orders" elementFormDefault="qualified">
+          <xs:simpleType name="Code">
+            <xs:restriction base="xs:string"><xs:pattern value="[A-Z]{2}"/></xs:restriction>
+          </xs:simpleType>
+          <xs:complexType name="OrderType">
+            <xs:sequence><xs:element name="amount" type="xs:positiveInteger"/></xs:sequence>
+            <xs:attribute name="code" type="o:Code" use="required"/>
+            <xs:attribute name="revision" type="xs:positiveInteger" form="qualified" use="required"/>
+          </xs:complexType>
+          <xs:element name="Order" type="o:OrderType"/>
+        </xs:schema>
+      XSD
+    end
+
+    def order_profile
+      schema = order_types
+      Engine.new do |config|
+        config.language BPM::XPath, default: true
+        config.import "urn:orders", schema
+      end
+    end
+
+    def typed_order(body, name = "OrderType")
+      model(body, <<~XML)
+        <import namespace="urn:orders" location="local" importType="#{ItemDefinition::XSD}"/>
+        <itemDefinition id="type" structureRef="o:#{name}"/>
+      XML
+    end
+
+    it "retains an anonymous complex type wrapper across restoration and validates attribute updates" do
+      xml = typed_order(<<~XML)
+        <dataObject id="order" itemSubjectRef="type"/>
+        <task id="change">
+          <ioSpecification><dataOutput id="code"/><inputSet/><outputSet/></ioSpecification>
+          <dataOutputAssociation><sourceRef>code</sourceRef><targetRef>order</targetRef>
+            <assignment><from xsi:type="tFormalExpression">$code</from><to>$order/@code</to></assignment>
+            <assignment><from xsi:type="tFormalExpression">$order/@o:revision + 1</from>
+              <to>getDataObject('order')/@o:revision</to></assignment>
+          </dataOutputAssociation>
+        </task>
+      XML
+      initial = '<record xmlns:o="urn:orders" code="DE" o:revision="2"><o:amount>4</o:amount></record>'
+      host = order_profile
+      host.validate(xml)
+      root = host.start(xml, variables: {order: initial})
+      root = host.restore(xml, execution_state: root.serialize)
+      root.child_by_step_id("change").signal("code" => "GB")
+      result = XML::Document.parse(root.variables["order"]).root
+      assert_equal "record", result.name
+      assert_nil result.namespace
+      assert_equal "GB", result["code"]
+      assert_equal "3", result.attribute_with_ns("revision", "urn:orders").value
+      assert_equal "4", result.content.strip
+      assert_raises(ExecutionError) { host.start(xml, variables: {order: initial}).children.first.signal("code" => "xxx") }
+      assert_raises(InvalidDefinitionError) { host.validate(xml.sub("@code</to>", "@code/value</to>")) }
+      assert_raises(InvalidDefinitionError) { host.validate(xml.sub("o:OrderType", "o:Absent")) }
+    end
+
+    it "binds XML collections as element nodes by name and accessor, preserving qualified names" do
+      xml = typed_order(<<~XML, "Order")
+        <dataObject id="orders" isCollection="true" itemSubjectRef="type"/>
+        <task id="read"/><sequenceFlow id="check" sourceRef="read" targetRef="ok">
+          <conditionExpression xsi:type="tFormalExpression">
+            sum($orders/o:amount) = 7 and count(getDataObject('orders')/o:amount) = 2 and
+            namespace-uri($orders[2]) = 'urn:orders' and $orders[2]/@code = 'GB'
+          </conditionExpression>
+        </sequenceFlow><task id="ok"/>
+      XML
+      orders = ['<Order xmlns="urn:orders" xmlns:o="urn:orders" code="DE" o:revision="1"><amount>4</amount></Order>',
+        '<Order xmlns="urn:orders" xmlns:o="urn:orders" code="GB" o:revision="1"><amount>3</amount></Order>']
+      host = order_profile
+      root = host.start(xml, variables: {orders: orders})
+      root.children.first.signal
+      assert_equal "ok", root.waiting_tasks.first.step.id
+      assert_equal orders, root.variables["orders"]
+      assert_raises(ExecutionError) do
+        host.start(xml, variables: {orders: [orders.last.gsub("Order", "Other")]}).children.first.signal
+      end
+    end
+
+    it "checks a named simple restriction on direct XPath variables without converting strings to XML" do
+      xml = typed_order(<<~XML, "Code")
+        <dataObject id="code" itemSubjectRef="type"/>
+        <task id="read"/><sequenceFlow id="check" sourceRef="read" targetRef="ok">
+          <conditionExpression xsi:type="tFormalExpression">$code = 'DE' and getDataObject('code') = 'DE'</conditionExpression>
+        </sequenceFlow><task id="ok"/>
+      XML
+      host = order_profile
+      root = host.start(xml, variables: {code: "DE"})
+      root.children.first.signal
+      assert_equal "ok", root.waiting_tasks.first.step.id
+      assert_raises(ExecutionError) { host.start(xml, variables: {code: "123"}).children.first.signal }
+    end
+
+    it "uses typed scalar variables without interpreting literal dollars or retaining changes" do
+      xml = model(<<~XML, '<itemDefinition id="bool" structureRef="xs:boolean"/>')
+        <dataObject id="flag" itemSubjectRef="bool"/>
+        <task id="read"/><sequenceFlow id="check" sourceRef="read" targetRef="ok">
+          <conditionExpression xsi:type="tFormalExpression">not($flag) and '$flag' != 'flag'</conditionExpression>
+        </sequenceFlow><task id="ok"/>
+      XML
+      root = profile.start(xml, variables: {flag: "false"})
+      root.children.first.signal
+      assert_equal "ok", root.waiting_tasks.first.step.id
+      assert_equal "false", root.variables["flag"]
+      assert_raises(ExecutionError) { profile.start(xml, variables: {flag: "no"}).children.first.signal }
+    end
+
     it "checks duration, binary, identifier and calendar lexical forms using XSD" do
       { "duration" => ["P1DT2H", "P1H"], "date" => ["2024-02-29", "2024-02-29+19:00"],
         "hexBinary" => ["AB10", "0Q"], "base64Binary" => ["YQ==", "!invalid"],

@@ -95,6 +95,7 @@ module BPM::BPMN
         @definitions.expression_language = root["expressionLanguage"]
         entries = root.element_children
         @event_declarations = {}
+        @schema_types = {}
         entries.each do |node|
           next unless node.namespace&.href == Document::MODEL
           if node.name == "import"
@@ -156,7 +157,10 @@ module BPM::BPMN
           read_children(node, entry)
           read_declaration(node, entry)
         end
-        @definitions.item_definitions.each { |item| item.schema = @definitions.schemas[item.type_namespace] }
+        @definitions.item_definitions.each do |item|
+          schema = @definitions.schemas[item.type_namespace]
+          item.bind_schema(schema, *@schema_types.fetch(item.type_namespace)) if schema && item.kind != "Physical"
+        end
         @definitions.messages.each do |message|
           next unless message.item_ref
           message.item_type = @definitions.item_definition_by_id(message.item_ref)
@@ -184,7 +188,9 @@ module BPM::BPMN
         end
         return read_ports(source, uri) if node["importType"] == WSDL
         if node["importType"] == ItemDefinition::XSD
-          @definitions.schemas[uri] = ItemDefinition.schema(source, uri)
+          @definitions.schemas[uri] = ItemDefinition.schema(source, uri) do |shapes, validators|
+            @schema_types[uri] = [shapes, validators]
+          end
           return
         end
         compiler = Compiler.new(@engine, @mode, ancestors: @ancestors + [@definitions.target_namespace])

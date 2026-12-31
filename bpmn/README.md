@@ -37,8 +37,17 @@ With the [XPath provider](../xpath/README.md#bpmn-expressions) the target can
 also start with `getDataObject('order')`, `getDataInput('price')` or
 `getProcessProperty('tenant')` when it matches the association target.
 Indexes start at one. Arrays must already contain the selected position.
-For registered XML elements, select one existing child to replace its text.
-The final value is validated before it reaches the enclosing scope.
+For registered XML payloads, select one existing child or attribute, such
+as `$order/@o:revision`. The final value is validated before it reaches the
+enclosing scope. A registered XSD can supply a global element, a named
+complex type for a wrapped XML value, or a named simple type for a scalar.
+Global elements take precedence over types of the same name.
+
+The first available input set supplies the task inputs. Use `outputSetRefs`
+and `inputSetRefs` inside the corresponding sets to constrain the output
+alternatives. A reference can appear at either end of a pair. When both
+ends specify rules they must agree. Checkpoints for paired tasks retain the
+selected input index so a later repair cannot change the active rule.
 
 ## Sources
 

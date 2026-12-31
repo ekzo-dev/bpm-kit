@@ -37,10 +37,43 @@ module BPM::BPMN
       if document.at_xpath("//xs:include|//xs:import|//xs:redefine|//xs:override", "xs" => XSD)
         raise InvalidDefinitionError, "Nested XSD imports are not allowed"
       end
-      Nokogiri::XML::Schema(document.to_xml)
+      original = Nokogiri::XML::Schema(document.to_xml)
+      return original unless block_given?
+
+      # libxml validates documents against global elements. Generate local
+      # validators for otherwise unbound named types in a private schema,
+      # keeping the registry's original schema and its declarations intact.
+      shapes = root.xpath("./xs:element", "xs" => XSD).to_h { |node| [node["name"], :element] }
+      types = root.xpath("./xs:complexType|./xs:simpleType", "xs" => XSD)
+        .reject { |node| shapes.key?(node["name"]) }
+      validators = original
+      if types.any?
+        copy = document.dup(1)
+        types.each do |node|
+          name = node["name"]
+          shapes[name] = node.name == "complexType" ? :complex : :simple
+          declaration = copy.create_element("element")
+          copy.root.add_child(declaration)
+          declaration.namespace = copy.root.namespace
+          declaration.add_namespace_definition("bpmType", uri)
+          declaration["name"] = name
+          declaration["type"] = "bpmType:#{name}"
+        end
+        validators = Nokogiri::XML::Schema(copy.to_xml)
+      end
+      yield shapes, validators
+      original
     rescue Nokogiri::XML::SyntaxError => error
       raise InvalidDefinitionError, error.message
     end
+
+    def bind_schema(original, shapes, validators)
+      name = structure_ref.split(":").last
+      @schema_shape = shapes[name] || invalid!("Unknown XML element or type #{structure_ref.inspect}")
+      @schema = @schema_shape == :element ? original : validators
+    end
+
+    def xml_payload? = schema && @schema_shape != :simple
 
     def validate_type!
       return if schema || !structure_ref || kind == "Physical"
@@ -55,13 +88,7 @@ module BPM::BPMN
     def convert(value)
       return value if value.nil? || !structure_ref || kind == "Physical"
       name = structure_ref.split(":").last
-      if schema
-        document = XML::Document.parse(value.to_s)
-        unless document.root.name == name && document.root.namespace&.href == type_namespace && schema.valid?(document)
-          raise ExecutionError, "Invalid XML payload for #{id}"
-        end
-        return value
-      end
+      return validate_payload(value, name) if schema
       raw = value.to_s.strip
       if (limits = INTEGER_LIMITS[name])
         raise ArgumentError unless /\A[+-]?\d+\z/.match?(raw)
@@ -97,6 +124,38 @@ module BPM::BPMN
       end
     rescue ArgumentError, KeyError, TypeError
       raise ExecutionError, "Invalid value for item #{id} (#{structure_ref})"
+    end
+
+    private
+
+    def validate_payload(value, name)
+      if @schema_shape == :simple
+        raise ArgumentError if value.is_a?(Hash) || value.is_a?(Array)
+        document = Nokogiri::XML::Document.new
+        document.root = document.create_element(name)
+        document.root.content = value.to_s
+      else
+        document = XML::Document.parse(value.to_s)
+      end
+      root = document.root
+      if [:complex, :simple].include?(@schema_shape)
+        # A complex type constrains the contents of the supplied wrapper.
+        # Rename only the temporary validation root, never the stored value.
+        root.name = name
+        ns = root.namespace_scopes.find { |entry| entry.href == type_namespace }
+        unless ns
+          prefix = "bpmType"
+          prefix += "_" while root.namespaces.key?("xmlns:#{prefix}")
+          ns = root.add_namespace_definition(prefix, type_namespace)
+        end
+        root.namespace = ns
+      end
+      unless root.name == name && root.namespace&.href == type_namespace && schema.valid?(document)
+        raise ExecutionError, "Invalid XML payload for #{id}"
+      end
+      value
+    rescue InvalidDefinitionError
+      raise ExecutionError, "Malformed XML payload for #{id}"
     end
   end
 end

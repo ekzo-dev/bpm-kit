@@ -35,6 +35,11 @@ Use literal names. A prefix must resolve to the BPMN model namespace.
   `getActivityInstanceAttribute('Verify', 'numberOfCompletedInstances')`
   read state and selected loop counters in the current execution tree.
 
+Direct XPath variables also respect declared item types. For a boolean
+`$approved`, the XML values `false` and `0` both yield a false condition.
+A collection of registered XML elements can be queried with
+`sum($orders/o:amount)`. The original XML stays in the checkpoint.
+
 Unknown names yield an empty node set. A dynamic name or a foreign function
 prefix fails compilation. The standalone `BPM::XPath.evaluate` has no execution
 context and accepts none of those calls.

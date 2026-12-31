@@ -16,26 +16,67 @@ module BPM::BPMN
 
       def read_io(node, owner)
         build(node, Element)
+        groups = { "inputSet" => [], "outputSet" => [] }
         node.element_children.each do |child|
           standard!(child, owner)
           case child.name
           when "documentation" then next
           when "dataInput", "dataOutput" then read_data_item(child, owner)
           when "inputSet", "outputSet"
-            build(child, Element)
+            group = build(child, Element)
             expected = child.name == "inputSet" ? "dataInput" : "dataOutput"
             optional = child.name == "inputSet" ? "optionalInputRefs" : "optionalOutputRefs"
-            members, extras = [], []
+            counterpart = child.name == "inputSet" ? "outputSetRefs" : "inputSetRefs"
+            members, extras, refs = [], [], []
             child.element_children.each do |ref|
               standard!(ref, owner)
+              if ref.name == counterpart
+                leaf!(ref, owner)
+                refs << ref.content.strip
+                next
+              end
               unsupported!(ref, owner) unless ["#{expected}Refs", optional].include?(ref.name)
               leaf!(ref, owner)
               item = owner.resolve_item(ref.content.strip, expected)
               (ref.name == optional ? extras : members) << item
             end
+            groups.fetch(child.name) << [group.id, refs]
             owner.add_io_set(child.name, IOSet.new(members | extras, members - extras))
           else unsupported!(child, owner)
           end
+        end
+        bind_io_rules(owner, groups.fetch("inputSet"), groups.fetch("outputSet"))
+      end
+
+      # Tables 10.61–62 describe opposite ends of the same I/O rule.
+      # Resolve forward references only after reading both ordered lists.
+      def bind_io_rules(owner, inputs, outputs)
+        return unless (inputs + outputs).any? { |_, refs| refs.any? }
+        links = Array.new(inputs.size) { Set.new }
+        paired = Set.new
+        [inputs, outputs].each do |groups|
+          forward = groups.equal?(inputs)
+          peers = forward ? outputs : inputs
+          positions = peers.each_with_index.to_h { |(id, _), index| [id, index] }
+          groups.each_with_index do |(id, refs), index|
+            refs.each do |ref|
+              peer = positions.fetch(ref) { owner.invalid!("Unknown I/O set #{ref.inspect}") }
+              inverse = peers[peer].last
+              if inverse.any? && !inverse.include?(id)
+                owner.invalid!("Contradictory I/O set references #{id.inspect} and #{ref.inspect}")
+              end
+              from, to = forward ? [index, peer] : [peer, index]
+              links[from] << to
+              paired << to
+            end
+          end
+        end
+        sets = owner.io_sets.fetch("outputSet")
+        unpaired = sets.each_index.reject { |index| paired.include?(index) }
+        owner.io_rules = links.map do |indices|
+          allowed = indices.empty? ? unpaired : indices.sort
+          owner.invalid!("Input set has no compatible output set") if allowed.empty?
+          sets.values_at(*allowed)
         end
       end
 

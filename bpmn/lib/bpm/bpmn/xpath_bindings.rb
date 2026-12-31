@@ -12,7 +12,7 @@ module BPM::BPMN
     }.freeze
     STRING = /'[^']*'|"[^"]*"/
     CALL = /(?<![[:alnum:]_.$:-])(?:([[:alpha:]_][[:alnum:]_.-]*):)?(#{Regexp.union(FUNCTIONS.keys)})\s*\(\s*(#{STRING}(?:\s*,\s*#{STRING})*)\s*\)/
-    TOKEN = /#{STRING}|#{CALL}/
+    TOKEN = /#{STRING}|#{CALL}|\$([[:alpha:]_][[:alnum:]_.-]*)/
     STATES = { "activated" => "Ready", "ready" => "Ready", "started" => "Active", "waiting" => "Active",
       "completing" => "Completing", "completed" => "Completed", "terminated" => "Terminated", "failing" => "Failing" }.freeze
 
@@ -34,7 +34,11 @@ module BPM::BPMN
         prefix = "__bpmn_"
         prefix += "_" while source.include?("$#{prefix}")
         translated = source.gsub(TOKEN) do |token|
-          ns, function, arguments = Regexp.last_match.captures
+          ns, function, arguments, variable = Regexp.last_match.captures
+          if variable
+            refs[variable] = [:variable, [variable]]
+            next token
+          end
           next token unless function && (!ns || @namespaces[ns] == XML::Document::MODEL)
 
           args = arguments.scan(STRING).map { |arg| arg[1...-1] }
@@ -59,6 +63,7 @@ module BPM::BPMN
 
     def read(function, args)
       name = args.last
+      return variable(name) if function == :variable
       owner = args.first if args.size == 2
       scope, kind = case function
       when "getDataObject" then [find(Process, owner), "dataObject"]
@@ -76,15 +81,42 @@ module BPM::BPMN
       return unless item
 
       values = scope.equal?(@execution) || item.equal?(@staged) ? @variables : scope.scope_variables
-      value = item.convert(values[item.variable_name])
+      value = typed_value(item, values[item.variable_name])
       return if value.nil?
-      return XML::Document.parse(value).root if item.item_type&.schema && value.is_a?(String)
+      return value if value.is_a?(Nokogiri::XML::Node)
 
       # Preserve node-set semantics, including empty and repeated values.
       value.is_a?(Array) ? value : [value]
     end
 
     private
+
+    # Direct variables keep host scoping. Only declared items referenced
+    # by this expression require type conversion or XML parsing.
+    def variable(name)
+      node = @execution
+      while node
+        item = node.step.data_items.find { |entry| entry.variable_name == name || entry.id == name }
+        if item
+          value = @variables.fetch(name) { @variables[item.variable_name] }
+          return typed_value(item.target || item, value)
+        end
+        break if node.local_variables.key?(name) || node.variables.key?(name)
+        node = node.parent
+      end
+      @variables[name]
+    end
+
+    def typed_value(item, value)
+      value = item.convert(value)
+      return value unless item.item_type&.xml_payload? && !value.nil?
+
+      if value.is_a?(Array)
+        value.map { |member| XML::Document.parse(member).root }
+      else
+        XML::Document.parse(value).root
+      end
+    end
 
     def named?(element, name)
       element.name == name || element.id == name

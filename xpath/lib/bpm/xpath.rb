@@ -27,6 +27,8 @@ module BPM
           when true, false then "boolean(#{path}[.='true'])"
           when Numeric then "number(#{path})"
           when Nokogiri::XML::Node then "(#{path}/*)"
+          when Array
+            value.first.is_a?(Nokogiri::XML::Node) && value.all?(Nokogiri::XML::Node) ? "(#{path}/*)" : path
           when String then "string(#{path})"
           else path
           end

@@ -51,7 +51,7 @@ module BPM::BPMN
   # an arbitrary document or create a sparse array.
   class AssignmentPath
     FIELD = /(?:[[:alpha:]_][[:alnum:]_-]*:)?[[:alpha:]_][[:alnum:]_-]*/
-    SEGMENT = /\A(#{FIELD})(?:\[([1-9]\d*)\])?\z/
+    SEGMENT = /\A(@?#{FIELD})(?:\[([1-9]\d*)\])?\z/
 
     ACCESSORS = { "getDataObject" => "dataObject", "getDataInput" => "dataInput",
       "getProcessProperty" => "property" }.freeze
@@ -78,17 +78,26 @@ module BPM::BPMN
         match = SEGMENT.match(part)
         owner.invalid!("Expected a field path") unless match
         name, position = match.captures
-        if name.include?(":") && !namespaces.key?(name.split(":").first)
+        if name.include?(":") && !namespaces.key?(name.delete_prefix("@").split(":").first)
           owner.invalid!("Unknown namespace in assignment path")
         end
         [name, position&.to_i]
       end
       owner.invalid!("Empty assignment path") if @parts.empty?
+      @parts.each_with_index do |(key, pos), index|
+        next unless key.start_with?("@")
+        unless xpath && !pos && index == @parts.size - 1
+          owner.invalid!("An attribute must be the final XPath assignment step")
+        end
+      end
     end
 
     def validate_target!(target, owner)
-      return unless @kind
       item = target.target || target
+      if @parts.last&.first&.start_with?("@") && !(target.item_type || item.item_type)&.xml_payload?
+        owner.invalid!("An attribute assignment requires an XML item")
+      end
+      return unless @kind
       unless item.kind == @kind && [item.id, item.variable_name].include?(@name)
         owner.invalid!("Assignment accessor does not match targetRef")
       end
@@ -103,7 +112,7 @@ module BPM::BPMN
     def write(target, current, value)
       path = parts(target)
       return value.deep_dup if path.empty?
-      if (target.item_type || target.target&.item_type)&.schema && current.is_a?(String)
+      if (target.item_type || target.target&.item_type)&.xml_payload? && current.is_a?(String)
         return write_xml(current, path, value)
       end
 
@@ -135,7 +144,7 @@ module BPM::BPMN
       query = path.map { |name, pos| pos ? "#{name}[#{pos}]" : name }.join("/")
       query = "/#{query}" if @absolute && path.equal?(@parts)
       nodes = document.root.xpath(query, @namespaces)
-      raise ExecutionError, "An XML assignment must select one element" unless nodes.one?
+      raise ExecutionError, "An XML assignment must select one element or attribute" unless nodes.one?
       raise ExecutionError, "An XML text assignment requires a scalar" if value.is_a?(Array) || value.is_a?(Hash)
       nodes.first.content = value.to_s
       document.root.to_xml

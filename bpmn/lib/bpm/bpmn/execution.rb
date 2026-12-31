@@ -12,6 +12,7 @@ module BPM::BPMN
     attr_accessor :resetting, :start_trigger_index, :start_group_id, :pending_starts
     attr_accessor :timer_occurrence, :event_scope_id, :trigger_index, :rearm_from
     attr_accessor :wait_reason, :event_gateway_id, :uncaught_error_code
+    private attr_writer :selected_input_set
 
     delegate :print, to: :printer
 
@@ -233,7 +234,8 @@ module BPM::BPMN
     end
 
     def select_outputs
-      @output_set = step.io_sets["outputSet"].find { |group| group.available?(variables) }
+      candidates = step.io_rules ? step.io_rules.fetch(@selected_input_set) : step.io_sets["outputSet"]
+      @output_set = candidates.find { |group| group.available?(variables) }
       if @output_set
         @output_set.items.each do |item|
           key = item.variable_name
@@ -772,6 +774,7 @@ module BPM::BPMN
         event_gateway_id: event_gateway_id,
         status: status,
         wait_reason: wait_reason,
+        selected_input_set: @selected_input_set,
         uncaught_error_code: uncaught_error_code,
         started_at: started_at,
         ended_at: ended_at,
@@ -871,27 +874,38 @@ module BPM::BPMN
     end
 
     def input_selection
-      candidates = step.io_sets["inputSet"]
-      values = local_variables.dup
-      candidates.each do |group|
-        group.items.each do |item|
-          key = item.variable_name
-          next if values.key?(key)
-          mapping = step.input_associations.find { |association| association.target == item }
-          if mapping
-            next unless mapping.sources.all? { |source| source.available?(self) }
-            values[key] = mapping.value(self)
-          elsif scope_variables.key?(key)
-            values[key] = item.convert(scope_variables[key])
+      # Test availability before touching a store or evaluating a
+      # transformation. Only the first available group supplies inputs.
+      visible = scope_variables
+      mappings = {}
+      step.input_associations.each { |association| mappings[association.target] ||= association }
+      step.io_sets["inputSet"].each_with_index do |group, index|
+        available = group.items.select do |item|
+          mapping = mappings[item]
+          if local_variables.key?(item.variable_name)
+            true
+          elsif mapping
+            mapping.sources.all? { |source| source.available?(self) }
+          else
+            visible.key?(item.variable_name)
           end
         end
-        return values.slice(*group.items.map(&:variable_name)) if group.available?(values)
+        next unless (group.required - available).empty?
+        @selected_input_set = index if step.io_rules
+        return available.to_h do |item|
+          key = item.variable_name
+          value = local_variables.fetch(key) do
+            mapping = mappings[item]
+            mapping ? mapping.value(self) : item.convert(visible[key])
+          end
+          [key, value]
+        end.with_indifferent_access
       end
       nil
     end
 
     def map_input_variables
-      if step.io_sets["inputSet"].any? { |group| group.items.any? }
+      if step.io_rules || step.io_sets["inputSet"].any? { |group| group.items.any? }
         selected = @ready_inputs || input_selection
         @ready_inputs = nil
         return false unless selected
@@ -929,7 +943,7 @@ module BPM::BPMN
       end
 
       step.output_associations.each do |association|
-        if @output_set && @output_set.items.any?
+        if @output_set && (step.io_rules || @output_set.items.any?)
           next unless association.sources.all? { |item| @output_set.items.include?(item) && variables.key?(item.variable_name) }
         end
         association.target.write(self, association.value(self))
