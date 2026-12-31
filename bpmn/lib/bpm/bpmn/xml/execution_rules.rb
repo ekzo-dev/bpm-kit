@@ -57,6 +57,10 @@ module BPM::BPMN
         targets = gateway.outgoing.map(&:target)
         targets.each do |target|
           target.invalid!("An event gateway target needs a single incoming flow") unless target.incoming.one?
+          if gateway.parallel && !target.is_a?(ReceiveTask) &&
+              !(target.is_a?(IntermediateCatchEvent) && target.is_message? && target.event_definitions.one?)
+            target.invalid!("Parallel event start requires a message trigger")
+          end
           case target
           when ReceiveTask
             target.invalid!("A receive task in an event gateway cannot have boundaries") if target.attachments.any?

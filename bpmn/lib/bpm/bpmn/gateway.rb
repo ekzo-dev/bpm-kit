@@ -100,18 +100,31 @@ module BPM::BPMN
       return false unless first && visits[first].equal?(execution)
       return super if execution.resetting
 
+      execution.local_variables["waitingForStart"] = true
+      update_counts(execution, visits, first)
+      !activation_condition || execution.evaluate_condition(activation_condition)
+    end
+
+    def update_counts(execution, visits, first)
       counts = incoming.to_h { |edge| [edge.id, 0] }
       first.upto(visits.length - 1) do |index|
         visit = visits[index]
         next unless visit.step.equal?(self) && !visit.ended?
         visit.tokens_in.each { |id| counts[id] += 1 }
       end
+      # The current visit keeps previously consumed edges for the OR
+      # reset rule. Those tokens no longer contribute to activationCount.
+      execution.consumed_edges&.each { |id| counts[id] -= 1 }
       execution.local_variables.merge!(counts)
       execution.local_variables["activationCount"] = counts.values.sum
-      !activation_condition || execution.evaluate_condition(activation_condition)
     end
+    private :update_counts
 
     def leave(execution)
+      if execution.resetting || execution.wait_reason == "no_matching_sequence_flow"
+        visits = execution.parent.children
+        update_counts(execution, visits, visits.index(execution))
+      end
       execution.local_variables["waitingForStart"] = !execution.resetting
       flows = outgoing_flows(execution)
       if execution.resetting
@@ -119,6 +132,7 @@ module BPM::BPMN
         execution.end
       else
         return execution.wait(reason: "no_matching_sequence_flow") if flows.empty?
+        execution.consumed_edges = execution.tokens_in.dup
         execution.resetting = true
         execution.wait(reason: "join")
         execution.parent.track_inclusive_join

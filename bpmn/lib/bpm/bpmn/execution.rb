@@ -9,7 +9,7 @@ module BPM::BPMN
     attr_accessor :id, :status, :started_at, :ended_at, :variables, :local_variables, :tokens_in, :tokens_out, :start_event_id, :timer_expires_at, :message_names, :error_names, :escalation_names, :condition
     attr_accessor :step, :parent, :children, :context, :attached_to_id
     attr_accessor :completed_instances, :remaining_instances, :multi_instance_instance, :multi_instance_index, :multi_instance_items
-    attr_accessor :resetting, :start_trigger_index, :start_group_id, :pending_starts
+    attr_accessor :resetting, :consumed_edges, :start_trigger_index, :start_group_id, :pending_starts
     attr_accessor :timer_occurrence, :event_scope_id, :trigger_index, :rearm_from
     attr_accessor :wait_reason, :event_gateway_id, :uncaught_error_code
     attr_accessor :next_throw_index
@@ -67,6 +67,14 @@ module BPM::BPMN
         execution.children = child_attributes.map do |ca|
           Execution.from_json(ca, context: context).tap { |child| child.parent = execution }
         end if child_attributes
+        if execution.wait_reason == "join" && step.is_a?(ComplexGateway)
+          # Earlier snapshots only retained the activation counts. Edges
+          # that arrived during reset had a zero count at activation.
+          if execution.resetting && !execution.consumed_edges
+            execution.consumed_edges = execution.tokens_in.select { |id| execution.local_variables[id].to_i.positive? }
+          end
+          execution.track_conditions
+        end
         execution.track_conditions if execution.active_inputs? || execution.wait_reason == "input_set" ||
           (execution.waiting? && execution.trigger_definition.is_a?(ConditionalEventDefinition))
         execution.track_conditions if execution.children.any?(&:conditions?)
@@ -412,7 +420,7 @@ module BPM::BPMN
     end
 
     def wait(reason: nil)
-      track_conditions if trigger_definition.is_a?(ConditionalEventDefinition)
+      track_conditions if trigger_definition.is_a?(ConditionalEventDefinition) || (reason == "join" && step.is_a?(ComplexGateway))
       @wait_reason = reason
       @status = "waiting"
       context.notify_listener(:execution_waited, execution: self)
@@ -549,8 +557,11 @@ module BPM::BPMN
         context.registry.max_instances.times do
           match = ready_condition
           return unless match
-          if match.wait_reason == "input_set"
-            match.start
+          case match.wait_reason
+          when "input_set" then match.start
+          when "join"
+            match.step.leave(match)
+            match.parent.reconsider_joins
           else
             match.condition = true
             match.signal
@@ -565,6 +576,7 @@ module BPM::BPMN
     def ready_condition
       return if !conditions? || ended?
       return self if wait_reason == "input_set" && (@ready_inputs = input_selection)
+      return self if wait_reason == "join" && step.is_a?(ComplexGateway) && step.is_enabled?(self)
       if active_inputs?
         local_variables.merge!(step.active_io.input_values(self, @selected_input_set, parent.scope_variables))
       end
@@ -766,6 +778,12 @@ module BPM::BPMN
     # branches of a synchronous fork that have not yet been visited.
     def tokens
       positions = @pending_entries ? @pending_entries.dup : []
+      # The remaining message catches of an instantiating parallel gateway
+      # belong to this instance even before the next delivery.
+      pending_starts&.each do |id, _|
+        entry = step.elements[id]
+        positions << entry.incoming.first.id if entry.start_group.fetch("mode") == "each"
+      end
       children.each do |child|
         positions.concat(child.pending_flows)
         # A completed activity with a failed routing decision still owns
@@ -849,6 +867,7 @@ module BPM::BPMN
         children: children.map { |child| child.as_json },
       }.transform_values(&:presence).compact.tap do |snapshot|
         snapshot[:event_phase] = event_phase if event_phase
+        snapshot[:consumed_edges] = consumed_edges if consumed_edges && !ended?
         snapshot[:next_throw_index] = next_throw_index if next_throw_index
         # An empty queue means the final handler is still running.
         snapshot[:compensation_queue] = [] if compensation_queue&.empty?
