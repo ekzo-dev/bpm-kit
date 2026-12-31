@@ -132,12 +132,15 @@ module BPM::BPMN
     end
 
     def execute_steps(steps)
+      @pending_entries = steps.map(&:id) if steps.size > 1
       steps.each_with_index do |step, index|
         break if ended?
         @starting_paths = index + 1 < steps.size
+        @pending_entries&.shift
         execute_step(step)
       end
     ensure
+      @pending_entries = nil
       @starting_paths = false
     end
 
@@ -717,9 +720,20 @@ module BPM::BPMN
     # An OR join looks only at live tokens in its own scope, including
     # branches of a synchronous fork that have not yet been visited.
     def tokens
-      children.flat_map do |child|
-        (child.ended? ? [] : child.tokens_in) + child.pending_flows
-      end.uniq
+      positions = @pending_entries ? @pending_entries.dup : []
+      children.each do |child|
+        positions.concat(child.pending_flows)
+        # A completed activity with a failed routing decision still owns
+        # its token until the host resolves the incident.
+        next if child.ended? && !child.wait_reason
+        next if child.attached_to_id || child.event_scope_id
+        if child.tokens_in.empty?
+          positions << child.step.id
+        else
+          positions.concat(child.tokens_in)
+        end
+      end
+      positions.uniq
     end
 
     def pending_flows = @pending_flows || []

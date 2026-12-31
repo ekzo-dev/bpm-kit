@@ -307,6 +307,10 @@ module BPM::BPMN
             binding.invalid!("Expected parameter expression") unless expression&.name == "expression"
             binding.invalid!("Duplicate parameter binding") if element.bindings.key?(ref)
             element.bindings[ref] = formal_expression(expression, binding)
+          when "source", "target"
+            unsupported!(child, element) unless element.is_a?(LinkEventDefinition)
+            leaf!(child, element)
+            element.references << reference(child, child.content)
           when "operationRef"
             unsupported!(child, element) unless element.is_a?(MessageEventDefinition)
             leaf!(child, element)

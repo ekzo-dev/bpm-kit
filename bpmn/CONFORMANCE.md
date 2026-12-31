@@ -79,7 +79,7 @@ W means Workflow `spec/models/execution_semantics_spec.rb` and Z means
 
 ## Checks by execution rule
 
-O, W and Z refer to the suites above. R denotes [recovery and event tests](../test/bpmn/recovery_and_events_test.rb). H denotes the persisted model checks in
+O, W and Z refer to the suites above. J denotes [join reachability tests](../test/bpmn/join_reachability_test.rb). R denotes [recovery and event tests](../test/bpmn/recovery_and_events_test.rb). H denotes the persisted model checks in
 Workflow `spec/models/bpmn_conformance_spec.rb`. D denotes [data binding tests](../test/bpmn/data_binding_test.rb). A check verifies the stated
 case. It does not imply support for every combination in a clause.
 
@@ -106,6 +106,8 @@ case. It does not imply support for every combination in a clause.
 | §13.4.1 | One token per edge at an AND join. Excess arrivals survive a restore. | O excess arrivals, Z `and_finish_AB` | No fairness guarantee between independent branches |
 | §13.4.2 | A failed conditional route can retry without completing the preceding job again. | W route repair, Z `exclusive_incident_retry` | Incident repair is host policy |
 | §13.4.3 | An OR join waits while a live sibling can still exit a cycle to an unmarked input. | O loop exit after restore, H and Z `inclusive_loop` | More cyclic graphs and combinations of joins need evidence |
+| §13.4.3 | A path to both a marked and an unmarked edge permits activation. Pending implicit starts and failed activity routes still hold their positions. | J shared path and implicit entry order, W route repair before shipping, H and Z `inclusive_nested_loop` | Repair of incidents is host policy |
+| §10.5, Table 10.98 | A link jump connects paths in the same scope, even across a loop upstream of a join. Definition QNames must agree with the linked pair. | J namespaced references, H and Z `inclusive_link_loop` | No cross-scope jumps |
 | §13.4.4 | Only the winner continues and withdraws the other catches in its activation. | Z `race_signal`, `race_timer` and `race_message` | Broker comparison covers exclusive races |
 | §13.4.5 | Activation counts include all queued tokens per edge. A single round consumes at most one per edge, remembers marked edges and resets before reevaluating surplus. | O duplicate inputs across restore, H `complex_repeated_tokens` | Z verifies broker rejection of this construct |
 | §13.5.2 | Intermediate catches respect alternative and parallel triggers. Sibling writes can satisfy a condition. | O multiple and conditional catches, H `multiple_catch` and `conditional_catch` | Z records two broker rejections |

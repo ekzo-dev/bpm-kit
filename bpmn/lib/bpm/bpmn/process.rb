@@ -162,6 +162,7 @@ module BPM::BPMN
           wire_event(step, definitions, executable)
         end
       end
+      wire_links if intermediate_throw_events.any? || intermediate_catch_events.any?
       wire_compensation
     end
 
@@ -170,6 +171,33 @@ module BPM::BPMN
     attr_reader :index
 
     private
+
+    # A link is a jump inside one scope. Keep its adjacency separate from
+    # actual sequence flows, which drive gateway token counts and XML export.
+    def wire_links
+      targets = intermediate_catch_events.select(&:is_link?).group_by(&:link_name)
+      sources = intermediate_throw_events.select(&:is_link?).group_by(&:link_name)
+      [targets, sources].each do |group|
+        group.each do |name, events|
+          peers = group.equal?(targets) ? sources[name] : targets[name]
+          events.each do |event|
+            event.invalid!("Empty link name") if name.blank?
+            refs = event.link_event_definitions.first.references
+            next if refs.empty?
+            ids = Array(peers).map { |peer| peer.link_event_definitions.first.id }
+            if (refs - ids).any? || !targets[name]&.one?
+              event.invalid!("Unresolved link reference for #{name.inspect}")
+            end
+          end
+        end
+      end
+      sources.each do |name, jumps|
+        next unless targets[name]&.one?
+        destination = targets.fetch(name).first
+        destination.link_sources = jumps
+        jumps.each { |jump| jump.link_destination = destination }
+      end
+    end
 
     def wire_compensation
       boundary_events.each do |event|

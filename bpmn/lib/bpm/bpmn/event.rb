@@ -168,6 +168,7 @@ module BPM::BPMN
   end
 
   class IntermediateThrowEvent < Event
+    attr_accessor :link_destination
 
     def is_throwing?
       true
@@ -189,14 +190,14 @@ module BPM::BPMN
     # A throw-link has no outgoing flow — it jumps to the catch-link with the
     # same name in the same scope, which then continues from there.
     def throw_link(execution)
-      scope = execution.parent.step
-      target = scope.intermediate_catch_events.find { |event| event.is_link? && event.link_name == link_name }
+      raise ExecutionError, "No unique catch for link #{link_name.inspect}" unless link_destination
       execution.end(false)
-      execution.parent.execute_step(target) if target
+      execution.parent.execute_step(link_destination)
     end
   end
 
   class IntermediateCatchEvent < Event
+    attr_accessor :link_sources
 
     def is_catching?
       true

@@ -29,7 +29,17 @@ module BPM::BPMN
       seen = Set.new
       while (edge = edges.pop)
         next unless seen.add?(edge.id)
-        edges.concat(edge.source.incoming) unless edge.source.equal?(self)
+        source = edge.source
+        next if source.equal?(self)
+
+        if source.is_a?(IntermediateCatchEvent) && source.link_sources
+          source.link_sources.each { |jump| edges.concat(jump.incoming) }
+        elsif source.incoming.empty?
+          # Implicit entries have a position but no incoming sequence flow.
+          seen.add(source.id)
+        else
+          edges.concat(source.incoming)
+        end
       end
       seen
     end

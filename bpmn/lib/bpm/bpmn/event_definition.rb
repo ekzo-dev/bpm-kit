@@ -10,7 +10,9 @@ module BPM::BPMN
   # with the same name in the same scope. The jump itself lives in the event's
   # execute (see IntermediateThrowEvent / IntermediateCatchEvent); the definition
   # only carries the link name.
-  class LinkEventDefinition < EventDefinition; end
+  class LinkEventDefinition < EventDefinition
+    def references = @references ||= []
+  end
 
   class ConditionalEventDefinition < EventDefinition
     attr_accessor :expression
