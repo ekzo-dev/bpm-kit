@@ -16,6 +16,13 @@ module BPM::BPMN
           when SubProcess then check(step)
           end
           next unless step.is_a?(Step)
+          if (loop = step.multi_instance)
+            loop.validate_collection!(loop.input_source, loop.input_item) if loop.input_source
+            loop.validate_collection!(loop.output_target, loop.output_item) if loop.output_target
+            if loop.input_mapping && loop.input_mapping.sources.include?(loop.input_item)
+              loop.invalid!("A loop collection cannot depend on its own iteration")
+            end
+          end
           if step.for_compensation && (step.incoming.any? || step.outgoing.any?)
             step.invalid!("A compensation handler cannot have sequence flows")
           end

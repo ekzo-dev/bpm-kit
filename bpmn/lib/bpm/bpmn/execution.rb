@@ -63,7 +63,22 @@ module BPM::BPMN
       Execution.new(attributes).tap do |execution|
         # Older engines ran input mappings before the body had an item.
         # Do not let these stale inputs shadow the parent on the next iteration.
-        execution.local_variables.clear if execution.multi_instance_body? && !execution.ended?
+        if execution.multi_instance_body? && !execution.ended?
+          source = step.multi_instance.input_source
+          if source
+            # The outer collection is mapped once. Individual inputs are
+            # resolved only after a concrete iteration has been created.
+            execution.local_variables.slice!(source.variable_name)
+            if step.multi_instance.sequential?
+              # Before collection mappings, the snapshot kept the remaining
+              # source only in multi_instance_items.
+              execution.local_variables[source.variable_name] ||= execution.multi_instance_items if execution.multi_instance_items
+              execution.multi_instance_items = execution.local_variables[source.variable_name]
+            end
+          else
+            execution.local_variables.clear
+          end
+        end
         execution.children = child_attributes.map do |ca|
           Execution.from_json(ca, context: context).tap { |child| child.parent = execution }
         end if child_attributes
@@ -226,13 +241,11 @@ module BPM::BPMN
 
     def start
       @wait_reason = nil
-      unless multi_instance_body? || trigger_index
-        unless map_input_variables
-          @status = "ready"
-          @wait_reason = "input_set"
-          track_conditions
-          return
-        end
+      unless trigger_index || map_input_variables
+        @status = "ready"
+        @wait_reason = "input_set"
+        track_conditions
+        return
       end
       @status = "started"
       @started_at = Time.current
@@ -274,9 +287,11 @@ module BPM::BPMN
 
     def select_outputs
       candidates = step.io_rules ? step.io_rules.fetch(@selected_input_set) : step.io_sets["outputSet"]
-      @output_set = candidates.find { |group| group.available?(variables) }
+      aggregate = step.multi_instance.output_target if multi_instance_instance
+      @output_set = candidates.find { |group| group.available?(variables, aggregate) }
       if @output_set
         @output_set.items.each do |item|
+          next if item == aggregate
           key = item.variable_name
           variables[key] = item.convert(variables[key]) if variables.key?(key)
         end
@@ -337,6 +352,7 @@ module BPM::BPMN
       instance = Execution.new(context: context, step: step, parent: self, multi_instance_instance: true, multi_instance_index: index)
       # The loop's input element is a LOCAL variable of the instance (like an input
       # mapping) — visible to the instance, not propagated up.
+      item = step.multi_instance.input_item.convert(item) if step.multi_instance.input_item
       instance.local_variables[step.multi_instance.input_element] = item if step.multi_instance.input_element.present?
       children.push(instance)
       instance
@@ -406,7 +422,9 @@ module BPM::BPMN
     def collect_output(instance)
       collection = step.multi_instance.output_collection
       if variables.key?(collection)
-        variables[collection][instance.multi_instance_index] = instance.evaluate_expression(step.output_element_expression)
+        value = instance.evaluate_expression(step.output_element_expression)
+        value = step.multi_instance.output_item.convert(value) if step.multi_instance.output_item
+        variables[collection][instance.multi_instance_index] = value
       else
         # Older snapshots deferred the whole collection until the last item.
         variables[collection] = multi_instance_instances.map do |item|
@@ -741,7 +759,7 @@ module BPM::BPMN
       return advance_multi_instance(child) if multi_instance_body?
       # A multi-instance instance completes inward: it notifies its body and does
       # not take the activity's outgoing flows (the body owns those).
-      return self.end(true) if multi_instance_instance
+      return step.leave(self) if multi_instance_instance
 
       if step.is_a?(BPM::BPMN::SubProcess) || step.is_a?(BPM::BPMN::CallActivity)
         step.leave(self)
@@ -826,6 +844,15 @@ module BPM::BPMN
       to_json(...)
     end
 
+    def serialized_loop_items
+      return unless multi_instance_items
+      source = step.multi_instance.input_source
+      return if source && local_variables.key?(source.variable_name)
+
+      context.registry.codec.serialize(multi_instance_items)
+    end
+    private :serialized_loop_items
+
     def as_json(_options = {})
       {
         id: id,
@@ -863,7 +890,7 @@ module BPM::BPMN
         multi_instance_index: multi_instance_index,
         completed_instances: completed_instances,
         remaining_instances: remaining_instances,
-        multi_instance_items: multi_instance_items && context.registry.codec.serialize(multi_instance_items),
+        multi_instance_items: serialized_loop_items,
         children: children.map { |child| child.as_json },
       }.transform_values(&:presence).compact.tap do |snapshot|
         snapshot[:event_phase] = event_phase if event_phase
@@ -938,11 +965,15 @@ module BPM::BPMN
     end
 
     def input_selection
+      return step.multi_instance.collection_inputs(self) if multi_instance_body?
       # Test availability before touching a store or evaluating a
       # transformation. Only the first available group supplies inputs.
       visible = scope_variables
       mappings = {}
-      step.input_associations.each { |association| mappings[association.target] ||= association }
+      step.input_associations.each do |association|
+        next if multi_instance_instance && association == step.multi_instance.input_mapping
+        mappings[association.target] ||= association
+      end
       step.io_sets["inputSet"].each_with_index do |group, index|
         available = group.items.select do |item|
           mapping = mappings[item]
@@ -956,6 +987,8 @@ module BPM::BPMN
         end
         next unless (group.required - available).empty?
         @selected_input_set = index if step.io_rules || step.active_io
+        # Do not copy the full collection into every child snapshot.
+        available.delete(step.multi_instance.input_source) if multi_instance_instance
         return available.to_h do |item|
           key = item.variable_name
           value = local_variables.fetch(key) do
@@ -969,6 +1002,14 @@ module BPM::BPMN
     end
 
     def map_input_variables
+      if multi_instance_body?
+        return true unless step.multi_instance.input_source
+
+        values = @ready_inputs || input_selection
+        @ready_inputs = nil
+        local_variables.merge!(values) if values
+        return !values.nil?
+      end
       if step.active_io || step.io_rules || step.io_sets["inputSet"].any? { |group| group.items.any? }
         selected = @ready_inputs || input_selection
         @ready_inputs = nil
@@ -977,6 +1018,7 @@ module BPM::BPMN
         track_conditions if active_inputs?
       else
         step.input_associations.each do |association|
+          next if multi_instance_instance && association == step.multi_instance.input_mapping
           local_variables[association.target.variable_name] = association.value(self)
         end
       end
@@ -997,7 +1039,7 @@ module BPM::BPMN
       # already evaluated their mappings once each.
       if multi_instance_body?
         collection = step.multi_instance.output_collection
-        write_output(collection, variables[collection]) if collection.present? && completed?
+        step.multi_instance.publish_collection(self, variables[collection]) if collection.present? && completed?
         return
       end
 
@@ -1009,10 +1051,15 @@ module BPM::BPMN
       end
 
       step.output_associations.each do |association|
+        next if multi_instance_instance && step.multi_instance.output_mappings&.include?(association)
         if @output_set && (step.io_rules || @output_set.items.any?)
           next unless association.sources.all? { |item| @output_set.items.include?(item) && variables.key?(item.variable_name) }
         end
-        association.target.write(self, association.value(self))
+        if multi_instance_instance && association.target == step.multi_instance.output_item
+          variables[association.target.variable_name] = association.value(self)
+        else
+          association.target.write(self, association.value(self))
+        end
       end
       return unless step&.output_mappings_expression
 

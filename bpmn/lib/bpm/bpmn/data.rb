@@ -2,7 +2,7 @@
 
 module BPM::BPMN
   IOSet = Data.define(:items, :required) do
-    def available?(values) = required.all? { |item| values.key?(item.variable_name) }
+    def available?(values, aggregate = nil) = required.all? { |item| item == aggregate || values.key?(item.variable_name) }
   end
 
   # Tables 10.61–62. An embedded scope can read the enclosing variables

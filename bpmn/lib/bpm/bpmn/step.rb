@@ -60,12 +60,15 @@ module BPM::BPMN
 
     def resolve_associations(scope)
       input_associations.each do |mapping|
-        mapping.sources.map! { |ref| scope.resolve_item(ref) }
+        mapping.sources.map! do |ref|
+          multi_instance&.input_item&.id == ref ? multi_instance.input_item : scope.resolve_item(ref)
+        end
         mapping.bind_target(resolve_item(mapping.target, "dataInput"))
       end
       output_associations.each do |mapping|
         mapping.sources.map! { |ref| resolve_item(ref, "dataOutput") }
-        mapping.bind_target(scope.resolve_item(mapping.target))
+        item = multi_instance&.output_item
+        mapping.bind_target(item && mapping.target == item.id ? item : scope.resolve_item(mapping.target))
       end
       @active_io = ActiveIO.new(self, @active_items) if @active_items
       @active_items = nil if @active_items
@@ -150,15 +153,67 @@ module BPM::BPMN
 
     attr_accessor :input_ref, :output_ref, :input_item, :output_item
 
+    attr_reader :input_source, :output_target, :input_mapping, :output_mappings
+
+    # §13.3.7. A task may route a whole collection through its
+    # I/O specification and individual items through separate associations.
+    # A subprocess can refer to a visible data object directly.
     def resolve_collection(scope)
-      return unless input_ref
-      @input = Variable.new
-      @input.variable_name = scope.resolve_item(input_ref).variable_name
+      if input_ref
+        @input_source = collection_item(scope, input_ref, "dataInput")
+        @input_mapping = owner.input_associations.find { |link| link.target == input_source }
+        @input = Variable.new
+        @input.variable_name = input_source.variable_name
+      end
       if output_ref
-        invalid!("Missing outputDataItem") unless output_item
-        @output_name = scope.resolve_item(output_ref).variable_name
+        @output_target = collection_item(scope, output_ref, "dataOutput")
+        @output_name = output_target.variable_name
         @output = Variable.new
-        @output.variable_name = output_item.variable_name
+        @output.variable_name = (output_item || output_target).variable_name
+        @output_mappings = owner.output_associations.select { |link| link.sources.include?(output_target) }
+      end
+    end
+
+    def collection_item(scope, ref, kind)
+      owner.data_items.find { |entry| entry.id == ref && entry.kind == kind } || scope.resolve_item(ref)
+    end
+    private :collection_item
+
+    def validate_collection!(source, item)
+      collection = source.target || source
+      unless collection.collection || collection.item_type&.collection || source.collection || source.item_type&.collection
+        invalid!("Loop reference #{source.id.inspect} must be a collection")
+      end
+      if item && (item.collection || item.item_type&.collection)
+        invalid!("Loop item #{item.id.inspect} must be scalar")
+      end
+      type = source.item_type || collection.item_type
+      if type&.structure_ref && item&.item_type&.structure_ref
+        key = ->(definition) { [definition.type_namespace, definition.structure_ref.split(":").last] }
+        invalid!("Loop item type differs from collection") unless key.call(type) == key.call(item.item_type)
+      end
+    end
+
+    def collection_inputs(execution)
+      if input_mapping
+        return unless input_mapping.sources.all? { |source| source.available?(execution) }
+        values = input_mapping.value(execution)
+      else
+        return unless input_source.available?(execution)
+        values = input_source.read(execution)
+      end
+      raise ExecutionError, "Expected loop collection #{input_ref}" unless values.is_a?(Array)
+      { input_source.variable_name => values.deep_dup }
+    end
+
+    def publish_collection(execution, values)
+      if output_target&.kind == "dataOutput"
+        execution.variables[output_collection] = output_target.convert(values)
+        output_mappings.each { |link| link.target.write(execution, link.value(execution)) }
+      elsif output_target
+        output_target.write(execution, values)
+      else
+        execution.write_output(output_collection, values)
       end
     end
 
